@@ -74,8 +74,8 @@ int autobaud_probe(zt_ctx *c) {
      * tried (4 Mbaud), whatever fd we go on to use (ZT-062). */
     bool     ok   = best_rate != 0 && best_score >= ZT_AUTOBAUD_MIN_SCORE;
     unsigned rate = ok ? best_rate : c->serial.baud;
-    int      fd   = try_reopen_serial(c->serial.device, rate, c->serial.data_bits,
-                                      c->serial.parity, c->serial.stop_bits, c->serial.flow);
+    int fd = try_reopen_serial(c->serial.device, rate, c->serial.data_bits, c->serial.parity,
+                               c->serial.stop_bits, c->serial.flow);
     if (fd >= 0) {
         if (c->serial.fd >= 0) close(c->serial.fd);
         c->serial.fd = fd;
@@ -83,7 +83,8 @@ int autobaud_probe(zt_ctx *c) {
     } else
         ok = false;
     if (!ok) {
-        set_flash(c, "autobaud: no readable traffic \xe2\x80\x94 staying at %u", c->serial.baud);
+        set_flash(c, "autobaud: no readable traffic \xe2\x80\x94 staying at %u",
+                  c->serial.baud);
         rx_thread_unpause(c);
         return -1;
     }

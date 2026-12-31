@@ -80,8 +80,8 @@ static size_t format_ts(char *s, size_t cap, const char *tag) {
         strftime(cached, sizeof cached, "%Y-%m-%d %H:%M:%S", &tm);
         cached_sec = ts.tv_sec;
     }
-    int n = snprintf(s, cap, "[%s.%03ld]%s ", cached, (long)(ts.tv_nsec / 1000000),
-                     tag ? tag : "");
+    int n =
+        snprintf(s, cap, "[%s.%03ld]%s ", cached, (long)(ts.tv_nsec / 1000000), tag ? tag : "");
     return n < 0 ? 0 : (size_t)n < cap ? (size_t)n : cap - 1;
 }
 

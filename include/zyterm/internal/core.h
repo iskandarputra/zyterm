@@ -94,7 +94,7 @@ int visible_len(const char *s);
 
 /* ── core/crc.c ────────────────────────────────────────────────────────── */
 
-uint32_t    crc_compute(zt_crc_mode m, const unsigned char *buf, size_t n);
+uint32_t crc_compute(zt_crc_mode m, const unsigned char *buf, size_t n);
 /** CRC-16/XMODEM (poly 0x1021, init 0) — the X/Y/ZMODEM block check. */
 uint16_t    crc16_xmodem(const unsigned char *buf, size_t n);
 size_t      crc_size(zt_crc_mode m);

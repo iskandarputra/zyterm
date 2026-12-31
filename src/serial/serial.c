@@ -196,8 +196,8 @@ static int open_tty(const char *path, unsigned baud, int data_bits, char parity,
         if (stage) *stage = "open";
         return -1;
     }
-    const char *failed = isatty(fd) ? configure_tty(fd, baud, data_bits, parity, stop_bits, flow)
-                                    : "isatty";
+    const char *failed =
+        isatty(fd) ? configure_tty(fd, baud, data_bits, parity, stop_bits, flow) : "isatty";
     if (failed) {
         int e = errno;
         close(fd);

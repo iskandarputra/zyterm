@@ -331,10 +331,10 @@ typedef struct zt_ctx {
     } tui;
 
     struct {
-        int           fd;     /**< Log-file FD, or -1 when no active log.   */
-        const char   *path;   /**< Log file path.                           */
-        char path_buf[PATH_MAX_LEN]; /**< Backs path for auto-named / renamed logs. */
-        zt_log_format format; /**< Log format (text, JSON, raw).            */
+        int           fd;                     /**< Log-file FD, or -1 when no active log.   */
+        const char   *path;                   /**< Log file path.                           */
+        char          path_buf[PATH_MAX_LEN]; /**< Backs path for auto-named / renamed logs. */
+        zt_log_format format;                 /**< Log format (text, JSON, raw).            */
         uint64_t      bytes;
         uint64_t      max_bytes; /**< 0 = no rotation.                         */
 
@@ -411,8 +411,8 @@ typedef struct zt_ctx {
         size_t        len16_skip;    /**< Payload bytes of an oversize frame left
                                           to discard.                              */
 
-        zt_crc_mode   crc_mode;
-        bool          crc_append; /**< Auto-append CRC to TX frames.            */
+        zt_crc_mode crc_mode;
+        bool        crc_append; /**< Auto-append CRC to TX frames.            */
 
         /* Tier 2 — device-RX SGR-only filter (ADR-0009). When on (default),
          * only well-formed SGR (CSI … m, params 0-9 ; :) reaches the

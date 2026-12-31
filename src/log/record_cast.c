@@ -84,7 +84,7 @@ int cast_record_open(zt_ctx *c, const char *path) {
     if (s_fp) cast_record_close(c);
     s_carry_len = 0;
 
-    s_fp = fopen(path, "wb");
+    s_fp        = fopen(path, "wb");
     if (!s_fp) return -1;
 
     /* Line-buffered so a Ctrl+C still leaves a parseable file on disk. */

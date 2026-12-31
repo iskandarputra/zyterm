@@ -108,10 +108,9 @@ void zt_trace(const char *fmt, ...) {
      * would append to a file of their choosing (ZT-073). An explicit
      * ZYTERM_TRACE path is the operator's own choice and is used as given. */
     bool sentinel = strcmp(path, ZT_TRACE_SENTINEL) == 0;
-    int  fd       = open(path,
-                         O_WRONLY | O_APPEND | O_CLOEXEC | O_NONBLOCK |
-                             (sentinel ? O_NOFOLLOW : O_CREAT),
-                         0600);
+    int  fd       = open(
+        path, O_WRONLY | O_APPEND | O_CLOEXEC | O_NONBLOCK | (sentinel ? O_NOFOLLOW : O_CREAT),
+        0600);
     if (fd < 0) return;
     struct stat st;
     if (sentinel && (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid())) {

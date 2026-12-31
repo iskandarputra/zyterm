@@ -60,8 +60,8 @@ typedef struct {
     atomic_size_t  tail; /**< consumer */
     unsigned char *buf;
     size_t         cap;
-    _Atomic int    running;  /**< release on stop, acquire in loop */
-    _Atomic int    local_fd; /**< private dup of serial fd; owned here */
+    _Atomic int    running;      /**< release on stop, acquire in loop */
+    _Atomic int    local_fd;     /**< private dup of serial fd; owned here */
     _Atomic int    wake_pending; /**< a wake byte is in the pipe, unconsumed */
     _Atomic int    link_down;    /**< worker saw EOF / a hard error and exited */
     int            stop_fd;      /**< eventfd: interrupts the worker's poll() */

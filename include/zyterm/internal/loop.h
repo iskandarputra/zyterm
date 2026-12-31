@@ -39,7 +39,7 @@ void   rx_thread_stop(zt_ctx *c);
 size_t rx_thread_drain(zt_ctx *c, unsigned char *dst, size_t cap);
 bool   rx_thread_is_running(zt_ctx *c);
 /* True once the worker saw the device go away (EOF / hard error) and exited. */
-bool   rx_thread_link_down(zt_ctx *c);
+bool rx_thread_link_down(zt_ctx *c);
 /* Idempotent pause/unpause; bracket every c->serial.fd swap so the
  * worker can't race close+open. unpause respects spsc_enabled, so it's
  * a no-op when threaded mode wasn't requested. */

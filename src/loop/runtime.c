@@ -374,13 +374,13 @@ int run_interactive(zt_ctx *c) {
          * POLLHUP/POLLERR for hot-unplug detection without firing POLLIN
          * (which would race the worker). */
         bool threaded = c->serial.spsc_enabled && rx_thread_is_running(c);
-        pfds[0] = (struct pollfd){.fd = c->serial.fd, .events = threaded ? 0 : POLLIN};
-        pfds[1] = (struct pollfd){.fd = STDIN_FILENO, .events = POLLIN};
-        pfds[2] = (struct pollfd){.fd     = threaded ? c->serial.spsc_wake_pipe[0] : -1,
-                                  .events = POLLIN};
-        size_t npfds = 3 + services_poll_fds(c, pfds + 3, sizeof pfds / sizeof pfds[0] - 3);
+        pfds[0]       = (struct pollfd){.fd = c->serial.fd, .events = threaded ? 0 : POLLIN};
+        pfds[1]       = (struct pollfd){.fd = STDIN_FILENO, .events = POLLIN};
+        pfds[2]       = (struct pollfd){.fd     = threaded ? c->serial.spsc_wake_pipe[0] : -1,
+                                        .events = POLLIN};
+        size_t npfds  = 3 + services_poll_fds(c, pfds + 3, sizeof pfds / sizeof pfds[0] - 3);
 
-        int    pr    = poll(pfds, npfds, loop_timeout_ms(c));
+        int    pr     = poll(pfds, npfds, loop_timeout_ms(c));
         if (pr < 0) {
             if (errno == EINTR) continue;
             zt_warn("zyterm: poll: %s", strerror(errno));
@@ -555,10 +555,10 @@ int run_replay(zt_ctx *c) {
         if (chunk == 0) chunk = 1;
     }
 
-    unsigned char   rbuf[RX_SLICE];
-    struct pollfd   pf      = {.fd = STDIN_FILENO, .events = POLLIN};
-    double          due_ms  = 0.0; /* when the next chunk plays, from t_start */
-    bool            playing = true;
+    unsigned char rbuf[RX_SLICE];
+    struct pollfd pf      = {.fd = STDIN_FILENO, .events = POLLIN};
+    double        due_ms  = 0.0; /* when the next chunk plays, from t_start */
+    bool          playing = true;
 
     while (!zt_g_quit) {
         if (zt_g_winch) {

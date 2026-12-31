@@ -70,7 +70,7 @@ int profile_watch_start(zt_ctx *c, const char *name) {
     snprintf(c->ext.profile_basename, sizeof c->ext.profile_basename, "%s", basenm);
     c->ext.profile_reload_pending = false;
 
-    int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    int fd                        = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (fd < 0) return -1;
 
     int wd = inotify_add_watch(fd, dir, IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE);
@@ -123,7 +123,8 @@ void profile_watch_tick(zt_ctx *c) {
             /* Bound the strcmp at ev->len so we can't run past the event
              * record if the NUL is missing. */
             size_t name_max = ev->len;
-            if (strnlen(ev->name, name_max) < name_max && strcmp(ev->name, c->ext.profile_basename) == 0) {
+            if (strnlen(ev->name, name_max) < name_max &&
+                strcmp(ev->name, c->ext.profile_basename) == 0) {
                 match = true;
             }
         }

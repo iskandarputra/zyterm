@@ -137,7 +137,7 @@ void run_reconnect_loop(zt_ctx *c) {
     c->tui.popup_active = false;
     draw_hud(c);
     draw_input(c);
-    c->tui.ui_dirty = false;
+    c->tui.ui_dirty    = false;
 
     int  dots          = 0;
     bool popup_visible = false;

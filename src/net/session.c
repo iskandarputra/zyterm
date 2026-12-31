@@ -219,8 +219,7 @@ int session_attach(const char *name) {
      * write is what we want in a plain relay. Setting O_NONBLOCK on stdin also
      * set it on stdout (same open file on a tty), which dropped output, and on
      * the socket it dropped the tail of large pastes. */
-    struct pollfd p[2]     = {{.fd = fd, .events = POLLIN},
-                              {.fd = STDIN_FILENO, .events = POLLIN}};
+    struct pollfd p[2] = {{.fd = fd, .events = POLLIN}, {.fd = STDIN_FILENO, .events = POLLIN}};
     bool          detached = false;
     unsigned char buf[4096];
     while (!detached) {

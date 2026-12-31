@@ -636,9 +636,9 @@ void handle_escape_seq(zt_ctx *c, const unsigned char *buf, size_t n) {
         unsigned btn = 0;
         int      x = 0, y = 0;
         int      pos = 3;
-        btn     = (unsigned)mouse_num(buf, (int)n, &pos);
-        x       = mouse_num(buf, (int)n, &pos);
-        y       = mouse_num(buf, (int)n, &pos);
+        btn          = (unsigned)mouse_num(buf, (int)n, &pos);
+        x            = mouse_num(buf, (int)n, &pos);
+        y            = mouse_num(buf, (int)n, &pos);
         while (pos < (int)n && buf[pos] != 'M' && buf[pos] != 'm')
             pos++;
         if (pos >= (int)n) return;

@@ -44,6 +44,6 @@ void session_broadcast(zt_ctx *c, const unsigned char *buf, size_t n);
 /** Disconnect clients, close the listener and remove its socket file. */
 void   session_stop(zt_ctx *c);
 size_t session_poll_fds(const zt_ctx *c, struct pollfd *p, size_t cap);
-void session_embed_reset(void);
+void   session_embed_reset(void);
 
 #endif /* ZYTERM_INTERNAL_NET_H_ */
