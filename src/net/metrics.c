@@ -40,14 +40,32 @@ static bool metrics_peer_is_self(int fd) {
     return cr.uid == geteuid();
 }
 
+/* Make way for a UNIX socket at @p path: remove a stale socket, but nothing
+ * else. Unlinking whatever was there deleted the user's file when a path was
+ * mistyped, and a path longer than sun_path was bound truncated while the full
+ * name was unlinked (ZT-054). Returns 0, or -1 with errno set. */
+int zt_unix_path_prepare(const char *path) {
+    if (strlen(path) >= sizeof(((struct sockaddr_un *)0)->sun_path)) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    struct stat st;
+    if (lstat(path, &st) != 0) return errno == ENOENT ? 0 : -1;
+    if (!S_ISSOCK(st.st_mode)) {
+        errno = EEXIST;
+        return -1;
+    }
+    return unlink(path);
+}
+
 int metrics_start(zt_ctx *c, const char *path) {
     if (!c || !path || c->net.metrics_fd >= 0) return -1;
+    if (zt_unix_path_prepare(path) != 0) return -1;
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return -1;
     struct sockaddr_un addr = {0};
     addr.sun_family         = AF_UNIX;
     strncpy(addr.sun_path, path, sizeof addr.sun_path - 1);
-    unlink(path);
     /* ZT-028: create the socket node 0600 (owner-only) regardless of the
      * inherited umask, so another local user can't connect and scrape. */
     mode_t old_umask = umask(0177);
@@ -64,9 +82,11 @@ int metrics_start(zt_ctx *c, const char *path) {
     int fl = fcntl(fd, F_GETFL, 0);
     fcntl(fd, F_SETFL, fl | O_NONBLOCK);
     c->net.metrics_fd = fd;
-    if (c->net.metrics_path) free(c->net.metrics_path);
-    c->net.metrics_path = strdup(path);
     log_notice(c, "metrics exporter listening on %s", path);
+    /* path may be c->net.metrics_path itself: copy before freeing (ZT-051). */
+    char *copy = strdup(path);
+    free(c->net.metrics_path);
+    c->net.metrics_path = copy;
     return 0;
 }
 
@@ -75,9 +95,10 @@ void metrics_stop(zt_ctx *c) {
     if (c->net.metrics_fd >= 0) {
         close(c->net.metrics_fd);
         c->net.metrics_fd = -1;
+        /* Only if we bound it: a refused start must not delete the file. */
+        if (c->net.metrics_path) unlink(c->net.metrics_path);
     }
     if (c->net.metrics_path) {
-        unlink(c->net.metrics_path);
         free(c->net.metrics_path);
         c->net.metrics_path = NULL;
     }

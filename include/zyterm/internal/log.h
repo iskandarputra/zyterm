@@ -31,6 +31,19 @@ void log_json_tx(zt_ctx *c, const unsigned char *buf, size_t n);
 void log_json_event(zt_ctx *c, const char *event, const char *fmt, ...)
     __attribute__((format(printf, 3, 4)));
 
+/** Escape @p n bytes as the inside of a JSON string. Valid UTF-8 passes through;
+ *  control bytes and bytes that are not part of a valid sequence become
+ *  \u00XX, so the output is always valid JSON. @p out needs 6*n bytes; it is
+ *  not NUL-terminated. Returns the bytes written. */
+size_t zt_json_escape(const unsigned char *in, size_t n, char *out);
+/** Length (2-4) of the valid UTF-8 multibyte sequence at @p s, 0 if invalid,
+ *  -1 if the @p n bytes available are a valid but incomplete prefix. */
+int zt_utf8_seq(const unsigned char *s, size_t n);
+
+/* ── log/loglevel.c ────────────────────────────────────────────────────── */
+/** True when --mute-dbg / --mute-inf hides this line. */
+bool loglevel_muted(const zt_ctx *c, const unsigned char *line, size_t len);
+
 /* ── log/record_cast.c ─────────────────────────────────────────────────── */
 /** Open an asciinema cast v2 recording at @p path. Writes the JSON header
  *  immediately. Returns 0 on success, -1 on error (errno set). */

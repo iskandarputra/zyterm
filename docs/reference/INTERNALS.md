@@ -100,7 +100,8 @@ is installed. `zt_embed_reset` (`core.c:93`) calls it on every embedded re-entry
 
 **`SA_RESETHAND` crash handling** (`core.c:351-359`). The crash signals are installed with
 `SA_RESETHAND`, making the handler one-shot: after it runs, the disposition reverts to
-`SIG_DFL`, so a later `raise(s)` produces a normal core dump. `sig_crash` itself
+`SIG_DFL`. `SA_NODEFER` leaves the signal unblocked inside the handler, so its `raise(s)`
+produces a normal core dump. `sig_crash` itself
 (`core.c:294`):
 
 1. Computes `embed_recover = embedded && jmp_armed && (s == SIGABRT || s == SIGFPE)`.
@@ -165,32 +166,28 @@ reads `tail` `acquire` and publishes `head` `release` — that pairing is what m
 bytes visible to the consumer before the new `head` is. `free_sp` works without modular
 arithmetic precisely because both counters are unbounded and only masked at access time.
 
-> **Silent byte-drop when full.** If `n > free_sp`, only `free_sp` bytes are written and the
-> remainder is *dropped with no diagnostic* (`wr` is clamped, the rest of `tmp` is discarded).
-> A render/log stall that lets the 1 MiB ring fill therefore loses RX data silently. This is
-> tracked as backlog work in [../plans/ROADMAP.md](../plans/ROADMAP.md) (overflow accounting /
-> backpressure); today the only signal is missing bytes.
+> **Drop-tail when full.** If `n > free_sp`, only `free_sp` bytes are written and the remainder is
+> dropped and counted in `serial.spsc_dropped`, which the HUD and `--metrics` report.
 
 **Consumer side** (`rx_thread_drain`, `rx_thread.c:208`). Loads `tail` `relaxed` and `head`
 `acquire`; `avail = head - tail`. It copies up to `cap` bytes in **at most two contiguous
 spans** (one up to the wrap, one from the base) so it never loops byte-by-byte, then publishes
-`tail + rd` with `release`. It also drains the wake-pipe so `poll()` doesn't spin (`rx_thread.c:225`).
+`tail + rd` with `release`. When the ring is empty it
+acknowledges the wake-up (empties the pipe, clears `wake_pending`) and checks `head` once more.
 
 **The private dup is the whole trick** (`rx_thread.c:135-144`). On start the worker takes
 `fcntl(c->serial.fd, F_DUPFD_CLOEXEC, 3)`. Because it reads *its own* fd, the main thread is
 free to `close`/reopen `c->serial.fd` — for autobaud, reconnect, manual reopen — and even let
 the OS recycle the fd number, without racing the worker's in-flight `read()`. To pick up a new
 fd you must `rx_thread_stop()` then `rx_thread_start()`; the worker dups the *new* `c->serial.fd`
-on the next start. Error handling inside the read loop distinguishes `EINTR` (retry), `EBADF`
-(main closed the dup → exit cleanly), `EAGAIN`/`EWOULDBLOCK` (O_NONBLOCK serial, brief sleep),
-and device-gone errors like `EIO`/`ENXIO` (wake main + back off so it sees `POLLHUP`)
-(`rx_thread.c:96-108`).
+on the next start. The worker waits in `poll()` on its dup and a stop eventfd. It treats
+`read() == 0` as "idle" on a tty (`VMIN=0`) and as end-of-stream on a socket or after a hang-up; on
+end-of-stream or a hard error it sets `link_down`, wakes main and exits.
 
-**Shutdown** (`rx_thread_stop`, `rx_thread.c:174`). Set `running = 0` (release), then
-`atomic_exchange` `local_fd → -1` and `close` the old dup so any blocked `read()` returns
-`EBADF` promptly (rather than waiting out the 50 ms error back-off), then `pthread_join`.
-The wake pipe is closed and the ring freed. Critically, `spsc_enabled` (user intent from
-`--threaded`) is **not** cleared on stop — see pause/unpause below.
+**Shutdown** (`join_worker`). Set `running = 0` (release), exchange `local_fd → -1`, signal the
+eventfd, `pthread_join`, then close the dup. The wake pipe is closed and the ring freed.
+Critically, `spsc_enabled` (user intent from `--threaded`) is **not** cleared on stop — see
+pause/unpause below.
 
 **Pause / unpause** (`rx_thread.c:252-258`). `rx_thread_pause` stops the worker iff running;
 `rx_thread_unpause` restarts it iff `spsc_enabled` is set and it isn't already running. Both
@@ -209,15 +206,14 @@ and the filter always deliver their output via `render_rx`, never back through `
 
 The fixed order of operations:
 
-1. **Telnet IAC stripping** (`render.c:311-323`) — `telnet://` transport only. Runs *first*,
-   on raw wire bytes, because the IAC parser must see the unfiltered stream. State is carried
-   across chunks in `c->serial.telnet_rx_st`. The parser strips in place, so bytes are copied
-   into a 4 KiB stack scratch (or a heap buffer for larger chunks) before `telnet_rx_filter`.
-2. **`--map-in` line-ending translation** (`render.c:330-344`) — applied next so every
-   downstream consumer (JSONL, HTTP, filter, framer, render) sees the same normalised stream.
-   Output goes into a stack scratch or a `ZT_EOL_OUT_CAP(n)`-sized heap buffer. See §6.
-3. **JSONL log** (`render.c:346`) — if `--log-format json`, `log_json_rx`.
-4. **HTTP/SSE/WS broadcast** (`render.c:347`) — if the bridge is up, `http_broadcast` (§9).
+1. **RAW log** — with `--log-format raw`, the bytes are logged exactly as read.
+2. **Telnet IAC stripping** — `telnet://` transport only, on raw wire bytes. State is carried
+   across chunks in `c->serial.telnet_rx_st`.
+3. **`--map-in` line-ending translation** — so every downstream consumer sees the same normalised
+   stream. See §6. Input is handled in 4 KiB slices with fixed stack buffers.
+   A `text` or `json` log is written from this normalised stream (`rx_normalise` in `runtime.c`).
+4. **HTTP/SSE/WS broadcast** — if the bridge is up, `http_broadcast` (§9); then attached sessions,
+   `session_broadcast`.
 5. **Filter subprocess** (`render.c:348`) — if `--filter` is running, bytes go to
    `filter_feed` and the function returns; transformed output re-enters later via
    `filter_drain` → `render_rx`.

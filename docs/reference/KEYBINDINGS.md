@@ -46,9 +46,9 @@ called out explicitly.
 | `j` `J` | Cycle log format | text → json → raw (`input.c:270`). |
 | `F` | Cycle framing mode | Uppercase only (lowercase `f` is flow); `raw/cobs/slip/hdlc/lenpfx` (`input.c:278`). |
 | `K` | Cycle CRC mode | none/ccitt/ibm/crc32 (`input.c:284`). |
-| `G` | Toggle KGDB/raw passthrough | `input.c:288`. |
+| `G` | Toggle KGDB/raw passthrough | While on, keys go straight to the device; `~.` at the start of a line (or `Ctrl+A G`) ends it, `~~` sends one `~`. |
 | `+` | Add a bookmark | At the current scrollback offset (`input.c:294`). Lowercase `b` is BREAK. |
-| `[` | Bookmark list | `input.c:297`. |
+| `[` | Bookmark list | Type a number, then `Enter` jumps to it or `Ctrl+D` deletes it; `Esc` closes. |
 | `Y` | Yank to clipboard | Selection if active, else the current line (`input.c:298`). |
 | `.` | Fuzzy finder | Filter command history; `Enter` recalls, `Esc` cancels (`input.c`) — see below. |
 | `D` | Mute `<dbg>` lines | `input.c:317`. |

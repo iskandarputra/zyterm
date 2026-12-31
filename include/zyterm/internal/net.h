@@ -14,6 +14,8 @@
 
 #include "tui.h"
 
+#include <poll.h>
+
 /* ── net/http.c ────────────────────────────────────────────────────────── */
 int  http_start(zt_ctx *c, int port);
 void http_stop(zt_ctx *c);
@@ -21,16 +23,27 @@ void http_tick(zt_ctx *c);
 void http_broadcast(zt_ctx *c, const unsigned char *buf, size_t n);
 void http_broadcast_tx(zt_ctx *c, const unsigned char *buf, size_t n);
 void http_notify_input(zt_ctx *c);
+/** Add the listener and every client to @p p (at most @p cap entries) so the
+ *  main poll() wakes for them. Returns the number added. */
+size_t http_poll_fds(const zt_ctx *c, struct pollfd *p, size_t cap);
 
 /* ── net/metrics.c ─────────────────────────────────────────────────────── */
 int  metrics_start(zt_ctx *c, const char *path);
 void metrics_stop(zt_ctx *c);
 void metrics_tick(zt_ctx *c);
+/** Remove a stale socket at @p path; refuse anything that isn't a socket or is
+ *  too long for sun_path. 0 on success, -1 with errno set. */
+int zt_unix_path_prepare(const char *path);
 
 /* ── net/session.c ─────────────────────────────────────────────────────── */
 int  session_detach(zt_ctx *c, const char *name);
 int  session_attach(const char *name);
 void session_tick(zt_ctx *c);
+/** Relay device output to every attached client (non-blocking). */
+void session_broadcast(zt_ctx *c, const unsigned char *buf, size_t n);
+/** Disconnect clients, close the listener and remove its socket file. */
+void   session_stop(zt_ctx *c);
+size_t session_poll_fds(const zt_ctx *c, struct pollfd *p, size_t cap);
 void session_embed_reset(void);
 
 #endif /* ZYTERM_INTERNAL_NET_H_ */

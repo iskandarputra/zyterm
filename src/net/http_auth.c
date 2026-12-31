@@ -81,7 +81,12 @@ bool request_token_ok(const zt_ctx *c, const char *req) {
     a += pl;
     al -= pl;
     size_t tl = strlen(c->net.http_token);
-    return al == tl && memcmp(a, c->net.http_token, tl) == 0;
+    if (al != tl) return false;
+    /* Compare every byte so response time doesn't reveal the matching prefix. */
+    unsigned char diff = 0;
+    for (size_t i = 0; i < tl; i++)
+        diff |= (unsigned char)(a[i] ^ c->net.http_token[i]);
+    return diff == 0;
 }
 
 /** Build the "Access-Control-Allow-*" block when CORS is enabled.

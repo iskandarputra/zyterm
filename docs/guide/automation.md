@@ -107,8 +107,8 @@ A few details worth knowing:
 - The watch is on the *parent directory*, filtered by filename, so it survives the
   atomic-rename save that vim, neovim, helix, VS Code, `sed -i`, and friends use
   (`src/ext/profile_watch.c:9`).
-- Bursts of events from a single save are coalesced within a 200 ms debounce window, so
-  one `:w` triggers one reload (`src/ext/profile_watch.c:56`).
+- Bursts of events from a single save are coalesced: the file is loaded once it has been quiet for
+  200 ms, so one `:w` triggers one reload of the finished file.
 - **Runtime-safe keys take effect immediately** (line-ending maps, log format, framing
   enum, CRC enum, reconnect/osc52 toggles). **`baud`, `device`, `parity`, and the other
   serial-line settings are loaded into memory but do not reach the live serial fd until

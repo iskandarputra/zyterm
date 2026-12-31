@@ -51,48 +51,97 @@ void log_rotate_if_needed(zt_ctx *c) {
 }
 
 void log_write_raw(zt_ctx *c, const unsigned char *buf, size_t n) {
-    if (c->log.fd < 0 || !n) return;
-    ssize_t w = write(c->log.fd, buf, n);
-    if (w > 0) c->log.bytes += (uint64_t)w;
+    while (c->log.fd >= 0 && n > 0) {
+        ssize_t w = write(c->log.fd, buf, n);
+        if (w > 0) {
+            c->log.bytes += (uint64_t)w;
+            buf += w;
+            n -= (size_t)w;
+            continue;
+        }
+        if (w < 0 && errno == EINTR) continue;
+        /* Disk full, quota, I/O error: say so — a log with silent holes is
+         * worse than no log. */
+        set_flash(c, "log write failed: %s", w < 0 ? strerror(errno) : "short write");
+        return;
+    }
+}
+
+/* Format "[YYYY-MM-DD HH:MM:SS.mmm]<tag> " into @p s. Only re-runs localtime_r
+ * and the date formatting when the second changes. */
+static size_t format_ts(char *s, size_t cap, const char *tag) {
+    static time_t   cached_sec = -1;
+    static char     cached[48];
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    if (ts.tv_sec != cached_sec) {
+        struct tm tm;
+        localtime_r(&ts.tv_sec, &tm);
+        strftime(cached, sizeof cached, "%Y-%m-%d %H:%M:%S", &tm);
+        cached_sec = ts.tv_sec;
+    }
+    int n = snprintf(s, cap, "[%s.%03ld]%s ", cached, (long)(ts.tv_nsec / 1000000),
+                     tag ? tag : "");
+    return n < 0 ? 0 : (size_t)n < cap ? (size_t)n : cap - 1;
 }
 
 void log_emit_ts(zt_ctx *c, const char *tag) {
     if (c->log.fd < 0) return;
-    struct timespec ts;
-    struct tm       tm;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    localtime_r(&ts.tv_sec, &tm);
-    char s[64];
-    int  sn = snprintf(s, sizeof s, "[%04d-%02d-%02d %02d:%02d:%02d.%03ld]%s ",
-                       tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min,
-                       tm.tm_sec, (long)(ts.tv_nsec / 1000000), tag ? tag : "");
-    if (sn > 0) log_write_raw(c, (unsigned char *)s, (size_t)sn);
+    char s[80];
+    log_write_raw(c, (unsigned char *)s, format_ts(s, sizeof s, tag));
 }
 
-/* RX path — adds timestamp at line starts. Writes one line-span per write(2)
- * (timestamp, then everything up to and including the next '\n') rather than a
- * write per byte — at 3 Mbaud the old byte-at-a-time path issued ~300k
- * syscalls/s, enough to saturate a core and cause kernel RX overruns. */
+/* RX path — adds a timestamp at line starts. The whole chunk is assembled in
+ * one buffer and written with as few write(2)s as possible: one per line-span
+ * still cost two syscalls per RX line. All lines of a chunk share the time the
+ * chunk was read. RAW logs are byte-exact, so they get no timestamp; JSON
+ * records are written by log_json_rx() and must not be interleaved with text
+ * (ZT-055). */
 void log_write(zt_ctx *c, const unsigned char *buf, size_t n) {
-    if (c->log.fd < 0 || !n) return;
-    size_t i = 0;
+    if (c->log.fd < 0 || !n || c->log.format == ZT_LOG_JSON) return;
+    if (c->log.format == ZT_LOG_RAW) {
+        log_write_raw(c, buf, n);
+        log_rotate_if_needed(c);
+        return;
+    }
+    char          ts[80];
+    size_t        tsn = format_ts(ts, sizeof ts, NULL);
+    unsigned char out[8192];
+    size_t        o = 0, i = 0;
     while (i < n) {
-        if (c->log.line_start) {
-            log_emit_ts(c, NULL);
-            c->log.line_start = false;
-        }
         const unsigned char *nl   = memchr(buf + i, '\n', n - i);
         size_t               span = nl ? (size_t)(nl - (buf + i)) + 1 : n - i;
-        log_write_raw(c, buf + i, span);
+        if (o + tsn + span > sizeof out) {
+            log_write_raw(c, out, o);
+            o = 0;
+        }
+        if (c->log.line_start) {
+            memcpy(out + o, ts, tsn);
+            o += tsn;
+        }
+        if (o + span > sizeof out) { /* one span bigger than the buffer */
+            log_write_raw(c, out, o);
+            o = 0;
+            log_write_raw(c, buf + i, span);
+        } else {
+            memcpy(out + o, buf + i, span);
+            o += span;
+        }
         i += span;
-        if (nl) c->log.line_start = true;
+        c->log.line_start = nl != NULL;
     }
+    log_write_raw(c, out, o);
     log_rotate_if_needed(c);
 }
 
-/* TX path — logs what we send, prefixed with -> when tx_ts is on */
+/* TX path — logs what we send when tx_ts is on: "->"-prefixed lines in text
+ * mode, "dir":"tx" records in JSON mode. A RAW log is an RX capture. */
 void log_write_tx(zt_ctx *c, const unsigned char *buf, size_t n) {
-    if (c->log.fd < 0 || !n || !c->proto.tx_ts) return;
+    if (c->log.fd < 0 || !n || !c->proto.tx_ts || c->log.format == ZT_LOG_RAW) return;
+    if (c->log.format == ZT_LOG_JSON) {
+        log_json_tx(c, buf, n);
+        return;
+    }
     size_t i = 0;
     while (i < n) {
         if (c->proto.tx_line_start) {
@@ -118,9 +167,7 @@ int watch_match(const zt_ctx *c, const unsigned char *line, size_t len) {
         const char *p = c->log.watch[i];
         if (!p || !*p) continue;
         size_t plen = strlen(p);
-        if (plen > len) continue;
-        for (size_t k = 0; k + plen <= len; k++)
-            if (memcmp(line + k, p, plen) == 0) return i + 1;
+        if (memmem(line, len, p, plen)) return i + 1;
     }
     return 0;
 }

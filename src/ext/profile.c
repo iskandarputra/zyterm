@@ -33,6 +33,7 @@
 #include "zyterm/internal/ext.h"
 
 #include <ctype.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,11 +43,13 @@
 /* Resolve "$XDG_CONFIG_HOME/zyterm/<name>.conf" (falling back to
  * "$HOME/.config/zyterm/<name>.conf"). Exposed for ext/profile_watch.c. */
 void zt_profile_path(const char *name, char *out, size_t cap) {
-    const char *xdg = getenv("XDG_CONFIG_HOME");
+    const char *xdg  = getenv("XDG_CONFIG_HOME");
+    const char *home = getenv("HOME");
+    if (!home || !*home) home = "."; /* e.g. a bare systemd unit or cron job */
     if (xdg && *xdg)
         snprintf(out, cap, "%s/zyterm/%s.conf", xdg, name);
     else
-        snprintf(out, cap, "%s/.config/zyterm/%s.conf", getenv("HOME"), name);
+        snprintf(out, cap, "%s/.config/zyterm/%s.conf", home, name);
 }
 
 static void profile_path(const char *name, char *out, size_t cap) {
@@ -54,7 +57,7 @@ static void profile_path(const char *name, char *out, size_t cap) {
 }
 
 static void mkparent(const char *path) {
-    char tmp[512];
+    char tmp[PATH_MAX];
     strncpy(tmp, path, sizeof tmp - 1);
     tmp[sizeof tmp - 1] = 0;
     char *slash         = strrchr(tmp, '/');
@@ -82,7 +85,7 @@ static char *trim(char *s) {
 
 int profile_load(zt_ctx *c, const char *name) {
     if (!c || !name) return -1;
-    char path[512];
+    char path[PATH_MAX];
     profile_path(name, path, sizeof path);
     FILE *fp = fopen(path, "r");
     if (!fp) return -1;
@@ -101,15 +104,21 @@ int profile_load(zt_ctx *c, const char *name) {
         if (!strcmp(k, "device")) {
             free((void *)c->serial.device);
             c->serial.device = strdup(v);
-        } else if (!strcmp(k, "baud"))
-            c->serial.baud = (unsigned)atoi(v);
-        else if (!strcmp(k, "data_bits"))
-            c->serial.data_bits = atoi(v);
-        else if (!strcmp(k, "parity"))
-            c->serial.parity = v[0];
-        else if (!strcmp(k, "stop_bits"))
-            c->serial.stop_bits = atoi(v);
-        else if (!strcmp(k, "flow"))
+        } else if (!strcmp(k, "baud")) {
+            /* Out-of-range values keep the current setting, as an unknown key does:
+             * baud 0 is the internal "autobaud" sentinel, not a rate. */
+            long b = strtol(v, NULL, 10);
+            if (b > 0 && b <= 100000000L) c->serial.baud = (unsigned)b;
+        } else if (!strcmp(k, "data_bits")) {
+            int d = atoi(v);
+            if (d >= 5 && d <= 8) c->serial.data_bits = d;
+        } else if (!strcmp(k, "parity")) {
+            char p0 = (char)tolower((unsigned char)v[0]);
+            if (p0 == 'n' || p0 == 'e' || p0 == 'o') c->serial.parity = p0;
+        } else if (!strcmp(k, "stop_bits")) {
+            int d = atoi(v);
+            if (d == 1 || d == 2) c->serial.stop_bits = d;
+        } else if (!strcmp(k, "flow"))
             c->serial.flow = !strcmp(v, "rtscts") ? 1 : !strcmp(v, "xonxoff") ? 2 : 0;
         else if (!strcmp(k, "reconnect"))
             c->core.reconnect = !strcmp(v, "true");
@@ -174,7 +183,7 @@ int profile_load(zt_ctx *c, const char *name) {
 
 int profile_save(zt_ctx *c, const char *name) {
     if (!c || !name) return -1;
-    char path[512];
+    char path[PATH_MAX];
     profile_path(name, path, sizeof path);
     mkparent(path);
     FILE *fp = fopen(path, "w");
@@ -207,7 +216,9 @@ int profile_save(zt_ctx *c, const char *name) {
         if (c->log.watch[i]) fprintf(fp, "watch = %s\n", c->log.watch[i]);
     for (int i = 0; i < ZT_MACRO_COUNT; i++)
         if (c->ext.macros[i]) fprintf(fp, "macro%d = %s\n", i + 1, c->ext.macros[i]);
-    fclose(fp);
+    /* Buffered writes report a full disk only here. */
+    bool bad = ferror(fp) != 0;
+    if (fclose(fp) != 0 || bad) return -1;
     log_notice(c, "profile saved: %s", name);
     return 0;
 }

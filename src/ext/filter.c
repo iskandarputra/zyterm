@@ -58,6 +58,7 @@ int filter_start(zt_ctx *c, const char *shell_cmd) {
         close(in_pipe[1]);
         close(out_pipe[0]);
         close(out_pipe[1]);
+        zt_child_reset_signals();
         execl("/bin/sh", "sh", "-c", shell_cmd, (char *)NULL);
         _exit(127);
     }
@@ -77,9 +78,12 @@ int filter_start(zt_ctx *c, const char *shell_cmd) {
     c->ext.filter_stdin_fd  = in_pipe[1];
     c->ext.filter_stdout_fd = out_pipe[0];
     c->ext.filter_pid       = pid;
-    if (c->ext.filter_cmd) free(c->ext.filter_cmd);
-    c->ext.filter_cmd = strdup(shell_cmd);
+    /* main passes ctx's own string back in: copy before freeing the old one, and
+     * don't touch shell_cmd after the free (ZT-051). */
+    char *cmd = strdup(shell_cmd);
     log_notice(c, "filter started: %s (pid %d)", shell_cmd, (int)pid);
+    free(c->ext.filter_cmd);
+    c->ext.filter_cmd = cmd;
     return 0;
 }
 
@@ -116,7 +120,7 @@ void filter_stop(zt_ctx *c) {
         free(c->ext.filter_cmd);
         c->ext.filter_cmd = NULL;
     }
-    log_notice(c, "filter stopped");
+    if (zt_g_ui_active) log_notice(c, "filter stopped");
 }
 
 void filter_feed(zt_ctx *c, const unsigned char *buf, size_t n) {
@@ -148,7 +152,9 @@ int filter_poll_fd(const zt_ctx *c) {
 void filter_drain(zt_ctx *c) {
     if (!c || c->ext.filter_stdout_fd < 0) return;
     unsigned char buf[4096];
-    while (1) {
+    /* Bounded per tick: a filter that never stops printing (`yes`) must not keep
+     * the loop from ever reaching stdin or the serial port again. */
+    for (int budget = 16; budget > 0; budget--) {
         ssize_t n = read(c->ext.filter_stdout_fd, buf, sizeof buf);
         if (n <= 0) {
             if (n < 0 && (errno == EAGAIN || errno == EINTR)) break;

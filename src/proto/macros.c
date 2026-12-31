@@ -54,7 +54,7 @@ int fkey_index_consume(const unsigned char *buf, size_t n, size_t *out_consumed)
         size_t i = 2;
         int    v = 0;
         while (i < n && buf[i] >= '0' && buf[i] <= '9') {
-            v = v * 10 + (buf[i] - '0');
+            if (v < 1000) v = v * 10 + (buf[i] - '0'); /* clamp: no int overflow */
             i++;
         }
         if (i == 2 || i >= n || buf[i] != '~') return -1;

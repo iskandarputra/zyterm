@@ -83,36 +83,54 @@ static long ms_since(const struct timespec *prev, const struct timespec *now_ts)
 }
 
 static void track_pid(hooks_state *st, pid_t pid) {
-    if (st->pids_count < ZT_HOOK_PIDS_MAX) st->pids[st->pids_count++] = pid;
+    if (st && st->pids_count < ZT_HOOK_PIDS_MAX) st->pids[st->pids_count++] = pid;
     /* If full, the child becomes a zombie until exit — cosmetic only. */
 }
 
+extern char **environ;
+
+/* Fork+exec `sh -c action`. The environment is built before fork(): after a
+ * fork in a process with other threads (--threaded reader, clipboard worker)
+ * the child may only make async-signal-safe calls, and setenv() can deadlock on
+ * a malloc lock another thread held (ZT-059). */
 static void run_shell_action(zt_ctx *c, const hook_t *h, const unsigned char *line,
                              size_t line_len) {
-    pid_t pid = fork();
-    if (pid < 0) {
-        log_notice(c, "hook: fork failed: %s", strerror(errno));
-        return;
+    char        baud[32], linev[1024 + 16], matchv[1024 + 16];
+    char       *port = NULL, *pattern = NULL;
+    char       *add[5];
+    size_t      nadd = 0;
+    const char *dev  = c->serial.device ? c->serial.device : "";
+
+    snprintf(baud, sizeof baud, "ZYTERM_BAUD=%u", c->serial.baud);
+    add[nadd++] = baud;
+    if (asprintf(&port, "ZYTERM_PORT=%s", dev) < 0) port = NULL;
+    if (port) add[nadd++] = port;
+    if (line && line_len > 0) {
+        int n = line_len < 1023 ? (int)line_len : 1023;
+        snprintf(linev, sizeof linev, "ZYTERM_LINE=%.*s", n, (const char *)line);
+        snprintf(matchv, sizeof matchv, "ZYTERM_MATCH=%.*s", n, (const char *)line);
+        add[nadd++] = linev;
+        add[nadd++] = matchv; /* full match; group 1 left for v2 */
+    }
+    if (h->pattern_src && asprintf(&pattern, "ZYTERM_PATTERN=%s", h->pattern_src) < 0)
+        pattern = NULL;
+    if (pattern) add[nadd++] = pattern;
+
+    size_t nenv = 0;
+    while (environ && environ[nenv])
+        nenv++;
+    char **envp = malloc((nenv + nadd + 1) * sizeof *envp);
+    pid_t  pid  = -1;
+    if (envp) {
+        size_t k = 0;
+        for (size_t i = 0; i < nadd; i++)
+            envp[k++] = add[i];
+        for (size_t i = 0; i < nenv; i++)
+            if (strncmp(environ[i], "ZYTERM_", 7) != 0) envp[k++] = environ[i];
+        envp[k] = NULL;
+        pid     = fork();
     }
     if (pid == 0) {
-        /* child */
-        char baud_s[16];
-        snprintf(baud_s, sizeof baud_s, "%u", c->serial.baud);
-        setenv("ZYTERM_PORT", c->serial.device ? c->serial.device : "", 1);
-        setenv("ZYTERM_BAUD", baud_s, 1);
-        if (line && line_len > 0) {
-            /* NUL-terminate by truncating to a stack buf (1 KiB cap) */
-            char buf[1024];
-            /* Parens here are documentation, not correctness: `*` and
-             * `-` are left-to-right so `sizeof buf - 1` already binds
-             * before `<`, but the bare form reads ambiguously. */
-            size_t n = (line_len < (sizeof buf - 1)) ? line_len : (sizeof buf - 1);
-            memcpy(buf, line, n);
-            buf[n] = '\0';
-            setenv("ZYTERM_LINE", buf, 1);
-            setenv("ZYTERM_MATCH", buf, 1); /* full match; group 1 left for v2 */
-        }
-        if (h->pattern_src) setenv("ZYTERM_PATTERN", h->pattern_src, 1);
         /* Detach from controlling tty's stdin so the hook can't grab
          * input meant for zyterm. stdout/stderr stay attached so any
          * shell output appears in the user's terminal. */
@@ -121,10 +139,18 @@ static void run_shell_action(zt_ctx *c, const hook_t *h, const unsigned char *li
             dup2(devnull, STDIN_FILENO);
             close(devnull);
         }
-        execl("/bin/sh", "sh", "-c", h->action, (char *)NULL);
+        zt_child_reset_signals();
+        char *argv[] = {"sh", "-c", h->action, NULL};
+        execve("/bin/sh", argv, envp);
         _exit(127);
     }
-    track_pid(get_state(c), pid);
+    if (pid < 0)
+        log_notice(c, "hook: fork failed: %s", strerror(errno));
+    else
+        track_pid(get_state(c), pid);
+    free(envp);
+    free(port);
+    free(pattern);
 }
 
 static void run_send_action(zt_ctx *c, const hook_t *h) {
@@ -184,6 +210,7 @@ static int parse_match_spec(const char *spec, char **regex_out, char **action_ou
 int hooks_register(zt_ctx *c, int event, const char *spec) {
     if (!c || !spec) return -1;
     hooks_state *st = get_state(c);
+    if (!st) return -1;
     if (st->count >= ZT_HOOK_MAX) {
         log_notice(c, "hook: table full (max %d)", ZT_HOOK_MAX);
         return -1;
@@ -216,6 +243,12 @@ int hooks_register(zt_ctx *c, int event, const char *spec) {
         free(action);
     } else {
         h->action = action;
+    }
+    if (!h->action) {
+        if (h->has_regex) regfree(&h->regex);
+        free(h->pattern_src);
+        memset(h, 0, sizeof *h);
+        return -1;
     }
     h->in_use = true;
     st->count++;

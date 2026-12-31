@@ -30,28 +30,32 @@
 
 /* ------------------------------ search ----------------------------------- */
 
-/* Scan scrollback for search_buf; dir = +1 older, -1 newer.
- * Returns 1 on hit (sb_offset updated), 0 on miss. */
+/* Scan scrollback for search_buf; dir = +1 older, -1 newer. Continues from the
+ * last hit (search_line), not from sb_offset: the hit is centred on screen, so
+ * the offset is half a page below it and a search from there found the same line
+ * again (ZT-071). Returns 1 on hit (sb_offset updated), 0 on miss. */
 int search_scrollback(zt_ctx *c, int dir) {
     if (c->tui.search_len == 0 || c->log.sb_count == 0) return 0;
     int vis = c->tui.rows - 2;
     if (vis < 1) vis = 1;
     int maxoff = c->log.sb_count - 1;
-    int start  = c->tui.sb_offset + (dir > 0 ? 1 : -1);
+    int start  = c->tui.search_line > 0 ? c->tui.search_line - 1 + dir : c->tui.sb_offset;
     for (int off = start; off >= 0 && off <= maxoff; off += dir) {
         int idx = (c->log.sb_head + c->log.sb_count - 1 - off) % ZT_SCROLLBACK_CAP;
         if (idx < 0) idx += ZT_SCROLLBACK_CAP;
         const char *line = c->log.sb_lines[idx];
-        if (!line) continue;
-        if (strstr(line, c->tui.search_buf)) {
-            /* centre the match in the scroll region */
-            c->tui.sb_offset = off - vis / 2;
-            if (c->tui.sb_offset < 0) c->tui.sb_offset = 0;
-            int mx = c->log.sb_count - vis;
-            if (mx < 0) mx = 0;
-            if (c->tui.sb_offset > mx) c->tui.sb_offset = mx;
-            return 1;
-        }
+        if (!line || !strstr(line, c->tui.search_buf)) continue;
+        c->tui.search_line = off + 1;
+        /* Centre the match. Stay at least one line off the live tail when there
+         * is room, or a hit on the newest page would leave scroll mode and the
+         * next `n` would be typed to the device. */
+        int mx  = c->log.sb_count - vis;
+        int pos = off - vis / 2;
+        if (pos < 1) pos = 1;
+        if (pos > mx) pos = mx;
+        c->tui.sb_offset = pos > 0 ? pos : 0;
+        c->tui.sb_redraw = true;
+        return 1;
     }
     return 0;
 }

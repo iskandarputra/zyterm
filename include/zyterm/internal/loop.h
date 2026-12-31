@@ -38,6 +38,8 @@ int    rx_thread_start(zt_ctx *c);
 void   rx_thread_stop(zt_ctx *c);
 size_t rx_thread_drain(zt_ctx *c, unsigned char *dst, size_t cap);
 bool   rx_thread_is_running(zt_ctx *c);
+/* True once the worker saw the device go away (EOF / hard error) and exited. */
+bool   rx_thread_link_down(zt_ctx *c);
 /* Idempotent pause/unpause; bracket every c->serial.fd swap so the
  * worker can't race close+open. unpause respects spsc_enabled, so it's
  * a no-op when threaded mode wasn't requested. */
@@ -52,6 +54,17 @@ void rx_thread_embed_reset(void);
 int run_interactive(zt_ctx *c);
 int run_dump(zt_ctx *c, int seconds);
 int run_replay(zt_ctx *c);
+/* Deliver up to about @p max ring bytes (--threaded) through the RX pipeline. */
+void rx_ring_ingest(zt_ctx *c, size_t max);
+/* Drop all per-stream decoder state (framer, escapes, UTF-8, telnet, EOL):
+ * after a reconnect the first bytes are unrelated to the last ones. */
+void rx_reset_decoders(zt_ctx *c);
+/* Read stdin once if poll() reported it; EOF or a dead terminal requests quit. */
+void pump_stdin(zt_ctx *c, short revents);
+/* Optional services (filter, HTTP, metrics, session, hot-reload): their fds for
+ * the poll set, and the per-iteration work. */
+size_t services_poll_fds(const zt_ctx *c, struct pollfd *p, size_t cap);
+void   services_tick(zt_ctx *c);
 
 /* ── loop/autobaud.c ───────────────────────────────────────────────────── */
 /* Probe common baud rates and adopt the best; pauses the reader thread around

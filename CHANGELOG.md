@@ -10,6 +10,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Full source audit: **27 defects** fixed (ZT-051 … ZT-077, see
+[KNOWN_ISSUES](docs/tracking/KNOWN_ISSUES.md)).
+
+### Fixed
+- `--filter`, `--metrics` and `--detach` no longer read freed memory at startup.
+- `tcp://` and `telnet://` sessions reconnect when the peer closes, instead of using 100% CPU.
+- `--metrics PATH` no longer deletes a regular file at PATH; renaming a log no longer
+  overwrites an existing file.
+- UTF-8-encoded C1 controls from a device are neutralized like raw ones.
+- `--attach` shows device output.
+- XMODEM/YMODEM engines interoperate with `lrzsz` (still no UI entry point).
+- Crashes produce a core dump again.
+- The screen is repainted after a resize, popup or `Ctrl+A` command.
+- `--mute-dbg`/`--mute-inf`, `~.`, bookmark jump/delete, and data bits/parity/stop bits in the
+  settings menu now work.
+- Search `n` moves to the next match; keys are no longer lost during key repeat or mouse drags;
+  scrollback position, selection and bookmarks stay on their text while data arrives.
+- Input piped to stdin is sent before exit.
+
+### Changed
+- **`--log-format json` files contain only JSON records, and `raw` files only the received
+  bytes.** Both used to contain timestamped text as well.
+- **`--on-match`, `--watch` and `ZYTERM_LINE` see the line without the `[HH:MM:SS.mmm]` prefix.**
+  Remove any workaround for the prefix from existing patterns.
+- `--mute-*` hides lines on screen; log files keep them.
+- `--replay` plays at about 10 kB/s at speed 1.0. It used to be about 40 MB/s at best;
+  use `--replay-speed 0` for full speed.
+- Each decoded frame starts a new line.
+- `--dump` ignores `--http`, `--metrics`, `--filter`, `--detach` and `--threaded` with a warning,
+  and applies `--map-in`.
+- `--profile` can supply the device; a missing profile prints a warning.
+- Startup notices go to stderr, so they no longer end up in `--dump` output.
+
+### Performance
+- Rendering plain text is about 6x faster, and text logging needs far fewer system calls.
+- HTTP and `--filter` output respond in milliseconds instead of up to 500 ms.
+
 ## [1.5.0] — 2026-07-04
 
 Reliability-hardening release (wave 2) plus profile round-trip completeness. A

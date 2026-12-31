@@ -94,43 +94,70 @@ void emit_colored_line(zt_ctx *c, const unsigned char *line, size_t len) {
     if (*color) ob_cstr("\033[0m");
 }
 
+/* Bytes flush_line() may add around the content: the "[HH:MM:SS.mmm] " prefix
+ * and a closing "\033[0m". The content is capped this far below the buffer size
+ * so neither is ever skipped — a full line used to lose the reset and bleed the
+ * device's colour into the HUD (ZT-067). */
+#define LINE_PREFIX_LEN  15
+#define LINE_RESET_LEN   4
+#define LINE_CONTENT_CAP (ZT_LINEBUF_CAP - LINE_PREFIX_LEN - LINE_RESET_LEN)
+
 void flush_line(zt_ctx *c) {
     /* ── timestamp embedding ──────────────────────────────────────────── *
      * ALWAYS prepend [HH:MM:SS.mmm] to log_line before scrollback_push()
      * so every line in scrollback carries its arrival time. The render
      * paths (emit_colored_line) conditionally show or hide the prefix
      * based on c->proto.show_ts, letting the user toggle retroactively.        */
-    if (c->log.line_len > 0) {
+    size_t content_len = c->log.line_len;
+    size_t off         = 0;
+    if (content_len > 0 && content_len + LINE_PREFIX_LEN <= ZT_LINEBUF_CAP) {
         struct timespec ts;
         clock_gettime(CLOCK_REALTIME, &ts);
-        const char *hms = zt_cached_hhmmss(ts.tv_sec);
-        char        prefix[20];
-        int         pn =
-            snprintf(prefix, sizeof prefix, "[%s.%03ld] ", hms, (long)(ts.tv_nsec / 1000000));
-        if (pn > 0 && (size_t)pn + c->log.line_len <= ZT_LINEBUF_CAP) {
-            memmove(c->log.line + pn, c->log.line, c->log.line_len);
-            memcpy(c->log.line, prefix, (size_t)pn);
-            c->log.line_len += (size_t)pn;
-        }
+        unsigned       ms = (unsigned)(ts.tv_nsec / 1000000);
+        unsigned char *l  = c->log.line;
+        off               = LINE_PREFIX_LEN;
+        memmove(l + off, l, content_len);
+        l[0] = '[';
+        memcpy(l + 1, zt_cached_hhmmss(ts.tv_sec), 8);
+        l[9]  = '.';
+        l[10] = (unsigned char)('0' + ms / 100);
+        l[11] = (unsigned char)('0' + ms / 10 % 10);
+        l[12] = (unsigned char)('0' + ms % 10);
+        l[13] = ']';
+        l[14] = ' ';
+        c->log.line_len += off;
     }
+
+    /* What the device actually sent. Watches and hooks match this, not our own
+     * timestamp: `--watch 12:` used to hit on the clock and `/^ERR/` could
+     * never match (ZT-068). */
+    const unsigned char *content = c->log.line + off;
 
     /* ADR-0009: if a device SGR was emitted on this line, close it with a
      * reset so device colour can't bleed into the HUD or the next line.
      * Stored in the line so live render and scrollback replay both contain it. */
     if (c->proto.sgr_in_line) {
-        if (c->log.line_len + 4 <= ZT_LINEBUF_CAP) {
-            memcpy(c->log.line + c->log.line_len, "\033[0m", 4);
-            c->log.line_len += 4;
+        if (c->log.line_len + LINE_RESET_LEN <= ZT_LINEBUF_CAP) {
+            memcpy(c->log.line + c->log.line_len, "\033[0m", LINE_RESET_LEN);
+            c->log.line_len += LINE_RESET_LEN;
         }
         c->proto.sgr_in_line = false;
     }
 
+    /* Fire per-line event hooks through the ctx sink (wired to hooks_on_line by
+     * the loop) so the render layer doesn't name the ext-layer symbol. Muting is
+     * a display choice, so automation still sees muted lines. */
+    if (c->core.line_hook) c->core.line_hook(c, content, content_len);
+
+    if (loglevel_muted(c, content, content_len)) {
+        c->core.rx_lines++;
+        c->log.line_len = 0;
+        return;
+    }
+
     scrollback_push(c);
 
-    int watch_idx = watch_match(c, c->log.line, c->log.line_len);
-    /* Fire per-line event hooks through the ctx sink (wired to hooks_on_line by
-     * the loop) so the render layer doesn't name the ext-layer symbol. */
-    if (c->core.line_hook) c->core.line_hook(c, c->log.line, c->log.line_len);
+    int watch_idx = watch_match(c, content, content_len);
 
     if (c->tui.sb_offset == 0 && !c->tui.popup_active) {
         if (watch_idx) {
@@ -146,7 +173,8 @@ void flush_line(zt_ctx *c) {
                 "\033[30;100m", /* dim bg */
             };
             ob_cstr(wc[(watch_idx - 1) % ZT_WATCH_MAX]);
-            ob_write(c->log.line, c->log.line_len);
+            size_t skip = c->proto.show_ts ? 0 : off;
+            ob_write(c->log.line + skip, c->log.line_len - skip);
             ob_cstr("\033[0m");
             if (c->log.watch_beep) ob_cstr("\007");
         } else {
@@ -237,64 +265,110 @@ void hex_flush_row(zt_ctx *c) {
 /* Append one byte to the assembling RX line, flushing to scrollback when the
  * fixed line buffer fills (every write stays bounded — INVARIANTS §5). */
 static void rx_line_putc(zt_ctx *c, unsigned char b) {
-    if (c->log.line_len >= ZT_LINEBUF_CAP) flush_line(c);
+    if (c->log.line_len >= LINE_CONTENT_CAP) flush_line(c);
     c->log.line[c->log.line_len++] = b;
+}
+
+/* Append a short sequence that must not be split across two lines. */
+static void rx_line_put(zt_ctx *c, const unsigned char *s, size_t len) {
+    if (c->log.line_len + len > LINE_CONTENT_CAP) flush_line(c);
+    memcpy(c->log.line + c->log.line_len, s, len);
+    c->log.line_len += len;
+}
+
+/* One byte >= 0x80 as inert cat -v notation: M-^X for a C1 control, M-x else. */
+static void emit_meta(zt_ctx *c, unsigned char b) {
+    unsigned char out[4] = {'M', '-'};
+    size_t        n      = 2;
+    b                    = (unsigned char)(b - 0x80);
+    if (b < 0x20 || b == 0x7F) {
+        out[n++] = '^';
+        out[n++] = (unsigned char)(b == 0x7F ? '?' : b + 0x40);
+    } else
+        out[n++] = b;
+    rx_line_put(c, out, n);
+}
+
+/* A held UTF-8 sequence turned out to be broken: show its bytes inert. */
+static void utf8_abort(zt_ctx *c) {
+    for (unsigned i = 0; i < c->proto.utf8_len; i++)
+        emit_meta(c, c->proto.utf8_buf[i]);
+    c->proto.utf8_len  = 0;
+    c->proto.utf8_cont = 0;
 }
 
 /* Render one byte that is NOT part of an allowed escape:
  *   - ESC/DEL and other C0 controls  → inert cat -v caret notation (^[, ^G, ^?);
  *   - \t and printable ASCII          → pass through;
- *   - valid UTF-8 (lead + expected continuations, tracked in proto.utf8_cont)
- *                                      → pass through;
- *   - a standalone C1 control (0x80-0x9F) or other stray high byte → inert
- *     cat -v M- notation, so an 8-bit OSC/CSI/DCS introducer (0x9D/0x9B/0x90…)
- *     can't drive a C1-honoring terminal past the escape filter (ZT-041).
+ *   - UTF-8 → held in proto.utf8_buf until the sequence is complete, then passed
+ *     through if it is valid and not an encoded C1 control;
+ *   - everything else ≥ 0x80 → inert cat -v M- notation.
+ * A raw C1 byte (0x9B = CSI, 0x9D = OSC …) and its UTF-8 encoding (C2 9B, C2 9D)
+ * are equivalent to a C1-honoring terminal, so both are neutralized — passing
+ * the encoded form let a device around the escape filter (ZT-041, ZT-056).
  * Shared by STRICT mode and the SGR-filter's neutralized paths.
  * (ZT-003 / ADR-0009 / INVARIANTS §6.) */
 static void emit_inert_byte(zt_ctx *c, unsigned char b) {
+    if (c->proto.utf8_len > 0) {
+        if ((b & 0xC0) != 0x80) {
+            utf8_abort(c); /* cut short; b starts afresh below */
+        } else {
+            c->proto.utf8_buf[c->proto.utf8_len++] = b;
+            c->proto.utf8_cont--;
+            int v = zt_utf8_seq(c->proto.utf8_buf, c->proto.utf8_len);
+            if (v == 0 || (c->proto.utf8_buf[0] == 0xC2 && b < 0xA0))
+                utf8_abort(c);
+            else if (v > 0) {
+                rx_line_put(c, c->proto.utf8_buf, c->proto.utf8_len);
+                c->proto.utf8_len = 0;
+            }
+            return;
+        }
+    }
     if (b == 0x1B || b == 0x7F || (b < 0x20 && b != '\t')) {
-        rx_line_putc(c, '^');
-        rx_line_putc(c, (unsigned char)(b == 0x7F ? '?' : b + 0x40));
-        c->proto.utf8_cont = 0;
+        unsigned char caret[2] = {'^', (unsigned char)(b == 0x7F ? '?' : b + 0x40)};
+        rx_line_put(c, caret, 2);
         return;
     }
     if (b < 0x80) { /* printable ASCII or \t */
         rx_line_putc(c, b);
-        c->proto.utf8_cont = 0;
         return;
     }
-    /* b >= 0x80. A continuation byte (10xxxxxx) is only legitimate when a lead
-     * byte is still expecting it; otherwise it's stray. */
-    if (c->proto.utf8_cont > 0 && (b & 0xC0) == 0x80) {
-        rx_line_putc(c, b);
-        c->proto.utf8_cont--;
+    if (zt_utf8_seq(&b, 1) < 0) { /* valid lead byte */
+        c->proto.utf8_buf[0] = b;
+        c->proto.utf8_len    = 1;
+        c->proto.utf8_cont   = b < 0xE0 ? 1 : b < 0xF0 ? 2 : 3;
         return;
     }
-    if ((b & 0xE0) == 0xC0) { /* 2-byte lead */
-        c->proto.utf8_cont = 1;
-        rx_line_putc(c, b);
-        return;
+    emit_meta(c, b);
+}
+
+/* Length of the leading run of printable ASCII, which needs no per-byte
+ * decision. Tests eight bytes at a time; the word test may stop early
+ * but never reports a byte outside 0x20..0x7E as plain. */
+static size_t plain_run(const unsigned char *p, size_t n) {
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        uint64_t w;
+        memcpy(&w, p + i, 8);
+        uint64_t bad = (w - 0x2020202020202020ull) | (w + 0x0101010101010101ull) | w;
+        if (bad & 0x8080808080808080ull) break;
     }
-    if ((b & 0xF0) == 0xE0) { /* 3-byte lead */
-        c->proto.utf8_cont = 2;
-        rx_line_putc(c, b);
-        return;
-    }
-    if ((b & 0xF8) == 0xF0) { /* 4-byte lead */
-        c->proto.utf8_cont = 3;
-        rx_line_putc(c, b);
-        return;
-    }
-    /* Stray high byte: a standalone C1 control, an unexpected continuation, or
-     * an invalid lead (0xC0/0xC1/0xF8-0xFF). Neutralize as cat -v M- notation. */
-    c->proto.utf8_cont = 0;
-    rx_line_putc(c, 'M');
-    rx_line_putc(c, '-');
-    if (b <= 0x9F) { /* C1 control → M-^X */
-        rx_line_putc(c, '^');
-        rx_line_putc(c, (unsigned char)((b - 0x80) + 0x40));
-    } else { /* 0xA0-0xFF → M-<printable> */
-        rx_line_putc(c, (unsigned char)(b - 0x80));
+    while (i < n && p[i] >= 0x20 && p[i] < 0x7F)
+        i++;
+    return i;
+}
+
+/* Append a plain run, flushing at the line cap like rx_line_putc(). */
+static void rx_line_run(zt_ctx *c, const unsigned char *p, size_t n) {
+    while (n > 0) {
+        if (c->log.line_len >= LINE_CONTENT_CAP) flush_line(c);
+        size_t room = LINE_CONTENT_CAP - c->log.line_len;
+        size_t k    = n < room ? n : room;
+        memcpy(c->log.line + c->log.line_len, p, k);
+        c->log.line_len += k;
+        p += k;
+        n -= k;
     }
 }
 
@@ -304,9 +378,7 @@ static void emit_inert_byte(zt_ctx *c, unsigned char b) {
  * whitelisted SGR (ADR-0009) ever reaches here, so scrollback replay cannot
  * re-inject a dangerous escape. */
 static void put_sgr(zt_ctx *c, const unsigned char *seq, size_t len) {
-    if (c->log.line_len + len > ZT_LINEBUF_CAP) flush_line(c);
-    for (size_t k = 0; k < len && c->log.line_len < ZT_LINEBUF_CAP; k++)
-        c->log.line[c->log.line_len++] = seq[k];
+    rx_line_put(c, seq, len);
     c->proto.sgr_in_line = true;
 }
 
@@ -351,6 +423,17 @@ void render_rx(zt_ctx *c, const unsigned char *buf, size_t n) {
         for (size_t i = 0; i < n; i++) {
             unsigned char b = buf[i];
 
+            /* Fast path: ordinary text with no parser mid-sequence. */
+            if (b >= 0x20 && b < 0x7F && !c->proto.tab_echo &&
+                (esc_mode == ESC_RAW ||
+                 (c->proto.utf8_len == 0 &&
+                  (esc_mode == ESC_STRICT || c->proto.sgr.state == ZT_SGR_NONE)))) {
+                size_t run = plain_run(buf + i, n - i);
+                rx_line_run(c, buf + i, run);
+                i += run - 1;
+                continue;
+            }
+
             /* Tab completion echo capture: after Tab, Zephyr echoes the
              * flushed chars (skip those) then the completion suffix
              * (append to buffer).  Stop at [, \r, \n, ESC — all mark
@@ -375,11 +458,10 @@ void render_rx(zt_ctx *c, const unsigned char *buf, size_t n) {
                 }
             }
 
-            /* Any ESC starts a fresh escape sequence: drop a pending UTF-8
-             * continuation expectation so a multibyte char truncated by an ESC
-             * can't make emit_inert_byte() later mistake a C1 introducer for a
-             * continuation byte (ZT-041). \r/\n do the same below. */
-            if (b == 0x1B) c->proto.utf8_cont = 0;
+            /* ESC, CR and LF end any half-received UTF-8 character, so its
+             * leftover expectation can't make a following C1 introducer look
+             * like a continuation byte (ZT-041). */
+            if ((b == 0x1B || b == '\r' || b == '\n') && c->proto.utf8_len) utf8_abort(c);
 
             /* RAW: trusted device — \r dropped, \n flushes, all else verbatim. */
             if (esc_mode == ESC_RAW) {
@@ -416,18 +498,28 @@ void render_rx(zt_ctx *c, const unsigned char *buf, size_t n) {
 
             /* STRICT default-deny, and SGR mode's non-sequence bytes: \r/\n
              * handled here; ESC/C0/DEL → inert caret notation; \t/printable pass. */
-            if (b == '\r') {
-                c->proto.utf8_cont = 0;
-                continue;
-            }
+            if (b == '\r') continue;
             if (b == '\n') {
-                c->proto.utf8_cont = 0;
                 flush_line(c);
                 continue;
             }
             emit_inert_byte(c, b);
         }
     }
+    if (live) ob_cstr("\0337");
+    c->tui.ui_dirty = true;
+}
+
+/* End-of-frame sink: close the current line so every decoded frame is its own
+ * scrollback entry even when the payload has no newline (ZT-065). In hex mode the
+ * dump keeps its fixed 16-byte rows. */
+void render_end_line(zt_ctx *c) {
+    if (c->core.paused || c->log.hex_mode) return;
+    if (c->proto.utf8_len) utf8_abort(c);
+    if (c->log.line_len == 0) return;
+    bool live = (c->tui.sb_offset == 0 && !c->tui.popup_active);
+    if (live) ob_cstr("\0338");
+    flush_line(c);
     if (live) ob_cstr("\0337");
     c->tui.ui_dirty = true;
 }

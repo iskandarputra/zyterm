@@ -51,9 +51,6 @@ void hooks_on_event(zt_ctx *c, int event);
 void hooks_reap(zt_ctx *c);
 /** Free all hook resources. */
 void hooks_free(zt_ctx *c);
-/* ── ext/loglevel.c ────────────────────────────────────────────────────── */
-bool loglevel_muted(const zt_ctx *c, const unsigned char *line, size_t len);
-
 /* ── ext/profile.c ─────────────────────────────────────────────────────── */
 int profile_load(zt_ctx *c, const char *name);
 int profile_save(zt_ctx *c, const char *name);
@@ -70,6 +67,8 @@ int profile_watch_start(zt_ctx *c, const char *name);
 /** Drain any pending inotify events; debounces and applies a re-load
  *  when the watched profile changes. Cheap no-op when inactive. */
 void profile_watch_tick(zt_ctx *c);
+/** Milliseconds until a debounced reload is due, -1 when none is pending. */
+int profile_watch_due_ms(const zt_ctx *c);
 /** Stop watching and release inotify resources. */
 void profile_watch_stop(zt_ctx *c);
 

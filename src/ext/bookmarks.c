@@ -2,9 +2,10 @@
  * @file bookmarks.c
  * @brief Scrollback bookmarks — named anchors in RX history.
  *
- * Press Ctrl+A B to add a bookmark at the current scrollback position;
- * the HUD shows a small pin icon and you can cycle through bookmarks
- * with Alt-[ / Alt-] (or a dedicated dialog via Ctrl+A L).
+ * Ctrl+A + adds a bookmark at the current scrollback position; Ctrl+A [ lists
+ * them, and from the list a number plus Enter jumps or Ctrl+D deletes. A
+ * bookmark counts lines from the newest one; scrollback_push() shifts it so it
+ * stays on the same text.
  *
  * @author  Iskandar Putra (www.iskandarputra.com)
  * @copyright Copyright (c) 2026 Iskandar Putra. All rights reserved.
@@ -45,8 +46,12 @@ void bookmark_remove(zt_ctx *c, int idx) {
 
 int bookmark_goto(zt_ctx *c, int idx) {
     if (!c || idx < 0 || idx >= c->log.bookmark_count) return -1;
-    c->tui.sb_offset = c->log.bookmarks[idx];
-    redraw_scrollback(c);
+    int max = c->log.sb_count - (c->tui.rows > 3 ? c->tui.rows - 2 : 1);
+    int off = c->log.bookmarks[idx];
+    if (off > max) off = max; /* aged out of the ring: oldest line we still have */
+    c->tui.sb_offset = off > 0 ? off : 0;
+    c->tui.sb_redraw = true;
+    c->tui.ui_dirty  = true;
     return 0;
 }
 
@@ -72,6 +77,12 @@ void bookmark_list_draw(zt_ctx *c) {
         *nl = 0;
         p   = nl + 1;
     }
-    draw_dialog(c, "\xef\x80\x97", " BOOKMARKS ", "\x1b[38;5;214m", lines, n,
-                "[#] goto  [Ctrl+D] delete  [Esc] close");
+    char foot[80];
+    if (c->tui.bookmark_num > 0)
+        snprintf(foot, sizeof foot, "#%d: [Enter] goto  [Ctrl+D] delete  [Esc] close",
+                 c->tui.bookmark_num);
+    else
+        snprintf(foot, sizeof foot, "type a number to select  [Esc] close");
+    draw_dialog(c, "\xef\x80\x97", " BOOKMARKS ", "\x1b[38;5;214m", lines, n, foot);
+    ob_flush();
 }

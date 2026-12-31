@@ -143,8 +143,8 @@ static void usage(const char *a0) {
     help_row(fp, tty, NULL, "--log-max-kb", "<N>", "rotate to <file>.1 when it exceeds N KB");
     help_row(fp, tty, NULL, "--log-format", "<text|json|raw>", "log encoding (default text)");
     help_row(fp, tty, NULL, "--tx-ts", "", "also log TX with \"-> \" prefix");
-    help_row(fp, tty, NULL, "--mute-dbg", "", "drop <dbg> level lines from log + scrollback");
-    help_row(fp, tty, NULL, "--mute-inf", "", "drop <inf> level lines from log + scrollback");
+    help_row(fp, tty, NULL, "--mute-dbg", "", "hide <dbg> lines on screen (log keeps them)");
+    help_row(fp, tty, NULL, "--mute-inf", "", "hide <inf> lines on screen (log keeps them)");
     help_row(fp, tty, NULL, "--dump", "<sec>", "headless capture for N seconds (0 = forever)");
     help_row(fp, tty, NULL, "--replay", "<file>", "replay a capture through the UI");
     help_row(fp, tty, NULL, "--replay-speed", "<x>", "speed multiplier (default 1.0, 0 = max)");
@@ -651,7 +651,8 @@ int zyterm_main(int argc, char **argv) {
             return rc;
         }
         case OPT_PROFILE:
-            profile_load(&c, optarg);
+            if (profile_load(&c, optarg) != 0)
+                zt_warn("zyterm: --profile %s: %s", optarg, strerror(errno));
             c.ext.profile_name = optarg;
             break;
         case OPT_PROFILE_SAVE:
@@ -755,6 +756,8 @@ int zyterm_main(int argc, char **argv) {
             c.log.path = log_path;
             c.log.fd   = open(log_path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
             if (c.log.fd < 0) zt_die("zyterm: open(%s): %s", log_path, strerror(errno));
+            struct stat st;
+            if (fstat(c.log.fd, &st) == 0) c.log.bytes = (uint64_t)st.st_size;
         }
         install_signals();
         int rc = run_replay(&c);
@@ -766,7 +769,10 @@ int zyterm_main(int argc, char **argv) {
         return rc;
     }
 
-    if (optind >= argc) {
+    if (optind >= argc && c.serial.device && !c.serial.port_glob && !c.serial.match_vid &&
+        !c.serial.match_pid) {
+        /* --profile supplied device=; nothing to resolve. */
+    } else if (optind >= argc) {
         /* No positional device — accept it only when discovery hints are
          * present, in which case we resolve a real path before opening. */
         if (!c.serial.port_glob && !c.serial.match_vid && !c.serial.match_pid) {
@@ -839,10 +845,26 @@ int zyterm_main(int argc, char **argv) {
     }
 
     /* ── start subsystems that were configured via CLI flags ── */
-    if (c.net.http_port > 0) http_start(&c, c.net.http_port);
-    if (c.net.metrics_path) metrics_start(&c, c.net.metrics_path);
-    if (c.ext.filter_cmd) filter_start(&c, c.ext.filter_cmd);
-    if (c.net.session_name) session_detach(&c, c.net.session_name);
+    if (dump_secs >= 0) {
+        /* --dump runs its own capture loop that serves none of these. Opening
+         * the sockets anyway left clients hanging on them, and a reader thread
+         * would compete with the capture for bytes on the same device. */
+        if (c.net.http_port > 0 || c.net.metrics_path || c.ext.filter_cmd ||
+            c.net.session_name || c.serial.spsc_enabled)
+            zt_warn("zyterm: --dump ignores --http, --metrics, --filter, --detach "
+                    "and --threaded");
+        c.serial.spsc_enabled = false;
+    } else {
+        /* A service the user asked for that can't start must not fail silently. */
+        if (c.net.http_port > 0 && http_start(&c, c.net.http_port) != 0)
+            zt_warn("zyterm: --http %d: %s", c.net.http_port, strerror(errno));
+        if (c.net.metrics_path && metrics_start(&c, c.net.metrics_path) != 0)
+            zt_warn("zyterm: --metrics %s: %s", c.net.metrics_path, strerror(errno));
+        if (c.ext.filter_cmd && filter_start(&c, c.ext.filter_cmd) != 0)
+            zt_warn("zyterm: --filter: %s", strerror(errno));
+        if (c.net.session_name && session_detach(&c, c.net.session_name) != 0)
+            zt_warn("zyterm: --detach %s: %s", c.net.session_name, strerror(errno));
+    }
     /* The reader thread dups c.serial.fd; only start it once we hold a live
      * one. On a cold-start wait the reconnect loop starts it via
      * rx_thread_unpause() the moment the device appears. */
@@ -898,6 +920,7 @@ int zyterm_main(int argc, char **argv) {
     rx_thread_stop(&c);
     http_stop(&c);
     metrics_stop(&c);
+    session_stop(&c);
     filter_stop(&c);
     profile_watch_stop(&c);
     hooks_on_event(&c, ZT_HOOK_EVENT_DISCONNECT);

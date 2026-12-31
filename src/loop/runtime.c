@@ -30,78 +30,226 @@
 
 /* ------------------------------ run loop --------------------------------- */
 
+/* RX is processed in slices so the normalisation scratch buffers have a fixed
+ * size: no allocation per read, whatever the read size. */
+#define RX_SLICE 4096
+
+/* Log one slice and normalise it: strip telnet IAC (telnet:// only), then apply
+ * --map-in. The filters are stateful across calls. A RAW log gets the bytes as
+ * they came off the wire; TEXT and JSON logs get the normalised stream. Returns
+ * the length left in *buf, which may point into @p tb or @p eb. */
+static size_t rx_normalise(zt_ctx *c, const unsigned char **buf, size_t n,
+                           unsigned char tb[RX_SLICE],
+                           unsigned char eb[ZT_EOL_OUT_CAP(RX_SLICE)]) {
+    if (c->log.format == ZT_LOG_RAW) log_write(c, *buf, n);
+    if (c->serial.telnet) {
+        memcpy(tb, *buf, n);
+        n    = telnet_rx_filter(&c->serial.telnet_rx_st, tb, n);
+        *buf = tb;
+    }
+    if (n > 0 && c->proto.map_in != ZT_EOL_NONE) {
+        n    = eol_translate_in(c->proto.map_in, &c->proto.eol_state_in, *buf, n, eb,
+                                ZT_EOL_OUT_CAP(RX_SLICE));
+        *buf = eb;
+    }
+    if (n > 0 && c->log.format == ZT_LOG_TEXT) log_write(c, *buf, n);
+    if (n > 0 && c->log.format == ZT_LOG_JSON) log_json_rx(c, *buf, n);
+    return n;
+}
+
 /* Single RX ingestion dispatcher — one serial chunk in, fanned out to the
  * side-channels and the decode/render pipeline. Lives in the loop layer
- * (INVARIANTS §8) because it orchestrates modules above render — the JSONL log,
- * the HTTP/SSE bridge, the filter subprocess, and the framer — all of which are
- * down-calls from here:
- *   1. Telnet IAC strip + --map-in EOL translation normalise the stream first.
- *   2. JSONL log and HTTP broadcast see the raw normalised bytes.
+ * (INVARIANTS §8) because it orchestrates modules above render — the log, the
+ * HTTP/SSE bridge, attached sessions, the filter subprocess, and the framer —
+ * all of which are down-calls from here:
+ *   1. rx_normalise() logs the chunk and strips telnet / translates EOLs.
+ *   2. HTTP broadcast and attached sessions see the normalised bytes.
  *   3. A running --filter takes the bytes (its output re-enters via render_rx).
  *   4. Else a configured framer decodes; else straight to render_rx.
  * Recursion is impossible: framing.c / filter.c always deliver line content via
- * render_rx(), never back through rx_ingest(). Only run_interactive/run_dump
- * call this, so it's file-static. */
+ * render_rx(), never back through rx_ingest(). */
 static void rx_ingest(zt_ctx *c, const unsigned char *buf, size_t n) {
-    if (!c || !buf || n == 0) return;
+    unsigned char tb[RX_SLICE], eb[ZT_EOL_OUT_CAP(RX_SLICE)];
+    while (n > 0) {
+        size_t               in = n > RX_SLICE ? RX_SLICE : n;
+        const unsigned char *p  = buf;
+        buf += in;
+        n -= in;
+        size_t k = rx_normalise(c, &p, in, tb, eb);
+        if (k == 0) continue;
+        if (c->net.http_fd >= 0) http_broadcast(c, p, k);
+        if (c->net.session_fd >= 0) session_broadcast(c, p, k);
+        if (c->ext.filter_pid > 0)
+            filter_feed(c, p, k);
+        else if (c->proto.mode != ZT_FRAME_RAW)
+            framing_feed(c, p, k);
+        else
+            render_rx(c, p, k);
+    }
+}
 
-    /* Telnet IAC stripping (telnet:// transport only) — runs before EOL
-     * translation so the IAC parser sees raw wire bytes. The filter is
-     * stateful across read() chunks via c->serial.telnet_rx_st. We must
-     * copy into a writable scratch buffer because the parser strips in
-     * place. */
-    unsigned char *telnet_heap = NULL;
-    if (c->serial.telnet) {
-        unsigned char  tscratch[4096];
-        unsigned char *tb = (n <= sizeof tscratch) ? tscratch : (telnet_heap = malloc(n));
-        if (!tb) return;
-        memcpy(tb, buf, n);
-        n = telnet_rx_filter(&c->serial.telnet_rx_st, tb, n);
-        if (!n) {
-            free(telnet_heap);
-            return;
-        }
-        buf = tb;
+void rx_ring_ingest(zt_ctx *c, size_t max) {
+    unsigned char buf[RX_SLICE * 4];
+    for (size_t done = 0; done < max;) {
+        size_t n = rx_thread_drain(c, buf, sizeof buf);
+        if (n == 0) return;
+        rx_ingest(c, buf, n);
+        done += n;
     }
+}
 
-    /* Apply --map-in line-ending translation up-front so every downstream
-     * consumer (JSONL log, HTTP/SSE, filter subprocess, framer, render)
-     * sees the same normalised stream. */
-    unsigned char  scratch[4096];
-    unsigned char *heap = NULL;
-    if (c->proto.map_in != ZT_EOL_NONE) {
-        size_t         cap = ZT_EOL_OUT_CAP(n);
-        unsigned char *xb  = (cap <= sizeof scratch) ? scratch : (heap = malloc(cap));
-        if (!xb) {
-            free(telnet_heap);
-            return;
-        }
-        n   = eol_translate_in(c->proto.map_in, &c->proto.eol_state_in, buf, n, xb, cap);
-        buf = xb;
-        if (!n) {
-            free(heap);
-            free(telnet_heap);
-            return;
-        }
-    }
+void rx_reset_decoders(zt_ctx *c) {
+    render_end_line(c);
+    framing_reset(c);
+    memset(&c->proto.sgr, 0, sizeof c->proto.sgr);
+    memset(&c->proto.eol_state_in, 0, sizeof c->proto.eol_state_in);
+    c->proto.utf8_len        = 0;
+    c->proto.utf8_cont       = 0;
+    c->serial.telnet_rx_st   = 0;
+    c->serial.kern_baselined = false;
+}
 
-    if (c->log.format == ZT_LOG_JSON) log_json_rx(c, buf, n);
-    if (c->net.http_fd >= 0) http_broadcast(c, buf, n);
-    if (c->ext.filter_pid > 0) {
-        filter_feed(c, buf, n);
-        free(heap);
-        free(telnet_heap);
-        return;
+/* Errors that mean "this link is dead", for ttys and TCP sockets alike. */
+static bool link_errno(int e) {
+    switch (e) {
+    case EIO:
+    case ENXIO:
+    case ENODEV:
+    case EBADF:
+    case EPIPE:
+    case ECONNRESET:
+    case ECONNABORTED:
+    case ETIMEDOUT:
+    case ENOTCONN:
+    case ENETDOWN:
+    case ENETUNREACH:
+    case EHOSTUNREACH: return true;
+    default: return false;
     }
-    if (c->proto.mode != ZT_FRAME_RAW) {
-        framing_feed(c, buf, n);
-        free(heap);
-        free(telnet_heap);
-        return;
+}
+
+/* Most bytes taken from the device before stdin and the screen get a turn. */
+#define RX_TICK_BYTES 65536u
+
+/* Read the serial fd until it has nothing more or @p max bytes were delivered
+ * to @p sink. A tty returns at most one line-discipline buffer (4095 bytes) per
+ * read, so a short read does not mean "drained". Returns 0 while the link is
+ * usable, -1 with errno set when it is gone (errno 0 = the peer closed). */
+static int serial_drain(zt_ctx *c, size_t max,
+                        void (*sink)(zt_ctx *, const unsigned char *, size_t)) {
+    static unsigned char buf[ZT_READ_CHUNK]; /* scratch only, no carried state */
+    for (size_t done = 0; done < max;) {
+        ssize_t r = read(c->serial.fd, buf, sizeof buf);
+        if (r > 0) {
+            sink(c, buf, (size_t)r);
+            done += (size_t)r;
+            continue;
+        }
+        if (r == 0) {
+            /* A VMIN=0 tty reads 0 when idle; only a socket means EOF by it.
+             * Treating a closed TCP peer as "no data" spun at 100% CPU and never
+             * reconnected (ZT-060). */
+            if (!c->serial.is_socket) return 0;
+            errno = 0;
+            return -1;
+        }
+        if (errno == EINTR) continue;
+        if (errno == EAGAIN || errno == EWOULDBLOCK) return 0;
+        return -1;
     }
-    render_rx(c, buf, n);
-    free(heap);
-    free(telnet_heap);
+    return 0;
+}
+
+void pump_stdin(zt_ctx *c, short revents) {
+    unsigned char buf[4096];
+    if (revents & POLLIN) {
+        /* One read per poll(): stdin is blocking, so a second read() after an
+         * exactly-full one would hang. poll() reports any remainder at once. */
+        ssize_t r = read(STDIN_FILENO, buf, sizeof buf);
+        if (r > 0) {
+            handle_stdin_chunk(c, buf, (size_t)r);
+            c->tui.ui_dirty = true;
+        } else if (r == 0 || (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK))
+            zt_g_quit = 1;
+        return; /* on HUP too: read what is queued before giving up */
+    }
+    if (revents & (POLLERR | POLLHUP | POLLNVAL)) zt_g_quit = 1;
+}
+
+size_t services_poll_fds(const zt_ctx *c, struct pollfd *p, size_t cap) {
+    size_t n = 0;
+    if (c->ext.filter_stdout_fd >= 0 && c->ext.filter_pid > 0 && n < cap)
+        p[n++] = (struct pollfd){.fd = c->ext.filter_stdout_fd, .events = POLLIN};
+    if (c->net.metrics_fd >= 0 && n < cap)
+        p[n++] = (struct pollfd){.fd = c->net.metrics_fd, .events = POLLIN};
+    if (c->ext.profile_inotify_fd > 0 && n < cap)
+        p[n++] = (struct pollfd){.fd = c->ext.profile_inotify_fd, .events = POLLIN};
+    n += http_poll_fds(c, p + n, cap - n);
+    n += session_poll_fds(c, p + n, cap - n);
+    return n;
+}
+
+void services_tick(zt_ctx *c) {
+    if (c->ext.filter_stdout_fd >= 0) filter_drain(c);
+    if (c->net.http_fd >= 0) http_tick(c);
+    if (c->net.metrics_fd >= 0) metrics_tick(c);
+    if (c->net.session_fd >= 0) session_tick(c);
+    if (c->ext.profile_inotify_fd > 0) profile_watch_tick(c);
+    if (c->ext.hooks) hooks_reap(c);
+}
+
+#define FRAME_MS 16
+
+/* Milliseconds since the last repaint. */
+static double paint_age_ms(const zt_ctx *c) {
+    struct timespec t;
+    now(&t);
+    return ts_diff_sec(&t, &c->core.t_last_paint) * 1000.0;
+}
+
+/* Repaint if something changed, at most once per frame.
+ *
+ * Frame-rate cap (~60 fps): at high baud rates each RX chunk sets ui_dirty,
+ * which used to force a draw_hud + draw_input on every loop iteration. Even with
+ * output buffering, the downstream terminal's reflow + repaint cost dominates
+ * and the user sees jitter. Bytes still hit log/scrollback immediately.
+ *
+ * Tab-completion echo (c->proto.tab_echo) bypasses the cap: the user is actively
+ * watching the input bar grow letter-by-letter. */
+static void paint_if_due(zt_ctx *c) {
+    if (c->tui.popup_active) return;
+    double age = paint_age_ms(c);
+    /* Clock and rates in the HUD must move even while events keep poll() from
+     * ever timing out. */
+    if (age >= ZT_HUD_REFRESH_MS) c->tui.ui_dirty = true;
+    if (!c->tui.ui_dirty || (age < FRAME_MS && !c->proto.tab_echo)) return;
+    if (c->tui.sb_redraw) {
+        redraw_scrollback(c);
+        if (c->tui.sb_offset == 0) {
+            /* back to live — restore cursor at bottom of scroll region */
+            char mv[32];
+            snprintf(mv, sizeof mv, "\033[%d;1H\0337", c->tui.rows - 1);
+            ob_cstr(mv);
+        }
+        c->tui.sb_redraw = false;
+    }
+    draw_hud(c);
+    draw_input(c);
+    c->tui.ui_dirty = false;
+    now(&c->core.t_last_paint);
+}
+
+/* poll() timeout: wake for a pending repaint or a debounced reload. Without the
+ * first, a change that arrived inside the frame cap stayed invisible until the
+ * next event. */
+static int loop_timeout_ms(const zt_ctx *c) {
+    int ms = ZT_HUD_REFRESH_MS;
+    if (c->tui.ui_dirty && !c->tui.popup_active) {
+        double left = FRAME_MS - paint_age_ms(c);
+        ms          = left > 0 ? (int)left + 1 : 0;
+    }
+    int due = profile_watch_due_ms(c);
+    return due >= 0 && due < ms ? due : ms;
 }
 
 /* Top-of-screen masthead. Reflects the live link state: a green "connected"
@@ -139,6 +287,8 @@ static void draw_masthead(zt_ctx *c) {
                       "\xc2\xb7  drag \xe2\x86\x92 select+copy\033[0m\r\n\0337",
                       c->serial.device, c->serial.baud);
     }
+    /* snprintf reports the untruncated length (long device path): clamp. */
+    if (bn >= (int)sizeof banner) bn = (int)sizeof banner - 1;
     if (bn > 0) (void)zt_write_all(STDOUT_FILENO, banner, (size_t)bn);
 }
 
@@ -207,8 +357,9 @@ int run_interactive(zt_ctx *c) {
         c->tui.ui_dirty = true;
     }
 
-    unsigned char rbuf[ZT_READ_CHUNK];
-    struct pollfd pfds[3];
+    /* serial + stdin + wake pipe + every service fd (HTTP and session tables
+     * are bounded; extras are still served by the periodic tick). */
+    struct pollfd pfds[48];
 
     while (!zt_g_quit) {
         if (zt_g_winch) {
@@ -222,206 +373,102 @@ int run_interactive(zt_ctx *c) {
          * serial.fd in the set with events=0 so the kernel still reports
          * POLLHUP/POLLERR for hot-unplug detection without firing POLLIN
          * (which would race the worker). */
-        bool threaded   = c->serial.spsc_enabled && rx_thread_is_running(c);
-        pfds[0].fd      = c->serial.fd;
-        pfds[0].events  = threaded ? 0 : POLLIN;
-        pfds[0].revents = 0;
-        pfds[1].fd      = STDIN_FILENO;
-        pfds[1].events  = POLLIN;
-        pfds[1].revents = 0;
-        nfds_t npfds    = 2;
-        if (threaded && c->serial.spsc_wake_pipe[0] >= 0) {
-            pfds[2].fd      = c->serial.spsc_wake_pipe[0];
-            pfds[2].events  = POLLIN;
-            pfds[2].revents = 0;
-            npfds           = 3;
-        }
+        bool threaded = c->serial.spsc_enabled && rx_thread_is_running(c);
+        pfds[0] = (struct pollfd){.fd = c->serial.fd, .events = threaded ? 0 : POLLIN};
+        pfds[1] = (struct pollfd){.fd = STDIN_FILENO, .events = POLLIN};
+        pfds[2] = (struct pollfd){.fd     = threaded ? c->serial.spsc_wake_pipe[0] : -1,
+                                  .events = POLLIN};
+        size_t npfds = 3 + services_poll_fds(c, pfds + 3, sizeof pfds / sizeof pfds[0] - 3);
 
-        int pr = poll(pfds, npfds, ZT_HUD_REFRESH_MS);
+        int    pr    = poll(pfds, npfds, loop_timeout_ms(c));
         if (pr < 0) {
             if (errno == EINTR) continue;
             zt_warn("zyterm: poll: %s", strerror(errno));
             break;
         }
-        if (pr == 0) {
-            c->tui.ui_dirty = true;
+
+        /* Decide whether the link is gone, delivering everything it still holds
+         * first: a hung-up device or closed peer can have buffered RX, on the fd
+         * and (--threaded) in the ring (ZT-027, ZT-036). */
+        bool gone = false;
+        int  err  = 0;
+        bool hup  = (pfds[0].revents & (POLLHUP | POLLERR | POLLNVAL)) != 0;
+        if (threaded) {
+            if (pfds[2].revents) rx_ring_ingest(c, RX_TICK_BYTES);
+            gone = hup || rx_thread_link_down(c);
+            if (gone) {
+                rx_thread_pause(c); /* joins, then delivers the rest of the ring */
+                if (serial_drain(c, SIZE_MAX, rx_ingest) != 0) err = errno;
+            }
+        } else if (pfds[0].revents) {
+            gone = serial_drain(c, hup ? SIZE_MAX : RX_TICK_BYTES, rx_ingest) != 0;
+            if (gone) err = errno;
+            gone = gone || hup;
+        }
+        if (gone) {
+            if (!c->core.reconnect || (err != 0 && !link_errno(err))) {
+                if (err != 0)
+                    zt_warn("zyterm: read(serial): %s", strerror(err));
+                else
+                    zt_warn("zyterm: %s",
+                            c->serial.is_socket ? "connection closed" : "serial hung up");
+                break;
+            }
+            run_reconnect_loop(c);
+            continue; /* re-checks zt_g_quit: Ctrl+A x inside the popup */
         }
 
-        if (pfds[0].revents & (POLLERR | POLLNVAL)) {
-            /* ZT-036: flush any bytes the --threaded worker already queued in
-             * the SPSC ring before run_reconnect_loop() frees it (no-op when
-             * not threaded). The POLLERR/POLLNVAL path drained nothing before. */
-            for (;;) {
-                size_t n = rx_thread_drain(c, rbuf, sizeof rbuf);
-                if (n == 0) break;
-                log_write(c, rbuf, n);
-                rx_ingest(c, rbuf, n);
-            }
-            if (c->core.reconnect) {
-                run_reconnect_loop(c);
-                if (!zt_g_quit) continue;
-                /* Quit was requested mid-disconnect (Ctrl+A x in popup).
-                 * Don't add a "device error" warning on top of that —
-                 * the user already knows. */
-                break;
-            }
-            zt_warn("zyterm: serial device error");
-            break;
-        }
-        if (pfds[0].revents & POLLHUP) {
-            if (!threaded) {
-                /* ZT-027 (INVARIANTS §3): drain like the POLLIN path. A hung-up
-                 * device can still hold buffered RX; reading only once dropped
-                 * the tail before reconnect. */
-                for (;;) {
-                    ssize_t r = read(c->serial.fd, rbuf, sizeof rbuf);
-                    if (r > 0) {
-                        log_write(c, rbuf, (size_t)r);
-                        rx_ingest(c, rbuf, (size_t)r);
-                        if ((size_t)r < sizeof rbuf) break;
-                        continue;
-                    }
-                    if (r < 0 && errno == EINTR) continue;
-                    break; /* EOF, EAGAIN, or hard error → fall through to reconnect */
-                }
-            }
-            /* ZT-036: threaded twin of the ZT-027 drain above. In --threaded
-             * mode the device's final pre-hangup burst is in the SPSC ring
-             * (the worker already read it off the fd), and run_reconnect_loop()
-             * stops the worker and frees the ring — so flush it first. No-op
-             * when not threaded (rx_thread_drain returns 0 with no ring). */
-            for (;;) {
-                size_t n = rx_thread_drain(c, rbuf, sizeof rbuf);
-                if (n == 0) break;
-                log_write(c, rbuf, n);
-                rx_ingest(c, rbuf, n);
-            }
-            if (c->core.reconnect) {
-                run_reconnect_loop(c);
-                if (!zt_g_quit) continue;
-                break; /* user-initiated quit; see note above */
-            }
-            zt_warn("zyterm: serial hung up");
-            break;
-        }
-        if (!threaded && (pfds[0].revents & POLLIN)) {
-            for (;;) {
-                ssize_t r = read(c->serial.fd, rbuf, sizeof rbuf);
-                if (r > 0) {
-                    log_write(c, rbuf, (size_t)r);
-                    rx_ingest(c, rbuf, (size_t)r);
-                    if ((size_t)r < sizeof rbuf) break;
-                    continue;
-                }
-                if (r == 0) break;
-                if (errno == EINTR) continue;
-                if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-                if (c->core.reconnect &&
-                    (errno == EIO || errno == ENXIO || errno == ENODEV || errno == EBADF)) {
-                    run_reconnect_loop(c);
-                    break;
-                }
-                zt_warn("zyterm: read(serial): %s", strerror(errno));
-                zt_g_quit = 1;
-                break;
-            }
-        }
-        if (threaded && npfds == 3 && (pfds[2].revents & POLLIN)) {
-            for (;;) {
-                size_t n = rx_thread_drain(c, rbuf, sizeof rbuf);
-                if (n == 0) break;
-                log_write(c, rbuf, n);
-                rx_ingest(c, rbuf, n);
-            }
-        }
-        if (pfds[1].revents & (POLLERR | POLLHUP | POLLNVAL)) {
-            zt_g_quit       = 1;
-            c->tui.ui_dirty = true;
-            continue;
-        }
-        if (pfds[1].revents & POLLIN) {
-            for (;;) {
-                ssize_t r = read(STDIN_FILENO, rbuf, sizeof rbuf);
-                if (r > 0) {
-                    handle_stdin_chunk(c, rbuf, (size_t)r);
-                    if ((size_t)r < sizeof rbuf) break;
-                    continue;
-                }
-                if (r == 0) {
-                    zt_g_quit = 1;
-                    break;
-                }
-                if (errno == EINTR) continue;
-                if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-                zt_warn("zyterm: read(stdin): %s", strerror(errno));
-                zt_g_quit = 1;
-                break;
-            }
-            c->tui.ui_dirty = true;
-        }
-
-        /* Single draw + flush per iteration (skip while popup is on top).
-         *
-         * Frame-rate cap (~60 fps): at high baud rates each RX chunk
-         * sets ui_dirty, which used to force a draw_hud + draw_input
-         * on every loop iteration. Even with output buffering, the
-         * downstream terminal's reflow + repaint cost dominates and
-         * the user sees jitter. Coalescing to one paint per ~16 ms
-         * makes scrollback feel buttery without affecting RX latency
-         * (bytes still hit log/scrollback immediately via render_rx).
-         *
-         * Tab-completion echo (c->proto.tab_echo) bypasses the cap: the
-         * user is actively watching the input bar grow letter-by-
-         * letter and a 16 ms stall feels like a stutter. The echo
-         * window is short (single completion round-trip) so the
-         * extra paints have negligible cost. */
-        if (c->tui.ui_dirty && !c->tui.popup_active) {
-            struct timespec tnow;
-            now(&tnow);
-            double since = ts_diff_sec(&tnow, &c->core.t_last_paint);
-            if (since >= 0.016 || c->proto.tab_echo) {
-                if (c->tui.sb_redraw) {
-                    redraw_scrollback(c);
-                    if (c->tui.sb_offset == 0) {
-                        /* back to live — restore cursor at bottom of scroll region */
-                        char mv[32];
-                        snprintf(mv, sizeof mv, "\033[%d;1H\0337", c->tui.rows - 1);
-                        ob_cstr(mv);
-                    }
-                    c->tui.sb_redraw = false;
-                }
-                draw_hud(c);
-                draw_input(c);
-                c->tui.ui_dirty      = false;
-                c->core.t_last_paint = tnow;
-            }
-        }
-        /* ancillary subsystem ticks — cheap no-ops when disabled */
-        if (c->ext.filter_stdout_fd >= 0) filter_drain(c);
-        if (c->net.http_fd >= 0) http_tick(c);
-        if (c->net.metrics_fd >= 0) metrics_tick(c);
-        if (c->net.session_fd >= 0) session_tick(c);
-        if (c->ext.profile_inotify_fd > 0) profile_watch_tick(c);
-        if (c->ext.hooks) hooks_reap(c);
+        pump_stdin(c, pfds[1].revents);
+        services_tick(c);
         tty_stats_poll(c);
+        paint_if_due(c);
         ob_flush();
     }
     return 0;
 }
 
+/* Tiny line accumulator for hooks: dump mode bypasses render_rx, so RX is split
+ * into lines here. Long unterminated lines are flushed at buffer-full to keep
+ * the matcher fed. */
+static struct {
+    unsigned char buf[1024];
+    size_t        len;
+} s_dump_line;
+
+static void dump_sink(zt_ctx *c, const unsigned char *buf, size_t n) {
+    c->core.rx_bytes += (uint64_t)n;
+    unsigned char tb[RX_SLICE], eb[ZT_EOL_OUT_CAP(RX_SLICE)];
+    while (n > 0) {
+        size_t               in = n > RX_SLICE ? RX_SLICE : n;
+        const unsigned char *p  = buf;
+        size_t               k  = rx_normalise(c, &p, in, tb, eb);
+        buf += in;
+        n -= in;
+        /* stdout is the capture: device bytes, minus telnet negotiation and with
+         * --map-in applied — both no-ops on a plain serial port. */
+        cast_record_o(p, k);
+        if (zt_write_all(STDOUT_FILENO, p, k) != 0) {
+            zt_g_quit = 1; /* reader went away (`| head`) or disk full */
+            return;
+        }
+        if (!c->ext.hooks) continue;
+        for (size_t i = 0; i < k; i++) {
+            if (p[i] == '\n' || s_dump_line.len == sizeof s_dump_line.buf) {
+                hooks_on_line(c, s_dump_line.buf, s_dump_line.len);
+                s_dump_line.len = 0;
+            }
+            if (p[i] != '\n' && p[i] != '\r') s_dump_line.buf[s_dump_line.len++] = p[i];
+        }
+    }
+}
+
 int run_dump(zt_ctx *c, int seconds) {
-    unsigned char rbuf[ZT_READ_CHUNK];
     struct pollfd pfd = {.fd = c->serial.fd, .events = POLLIN};
     now(&c->core.t_start);
     struct timespec deadline = c->core.t_start;
     if (seconds > 0) deadline.tv_sec += seconds;
-
-    /* Tiny accumulator for hooks_on_line: dump mode bypasses
-     * render_rx, so we split RX into lines locally. Reset on '\n'.
-     * Long unterminated tails are flushed at buffer-full to keep the
-     * matcher fed. */
-    unsigned char hline[1024];
-    size_t        hlen = 0;
+    int rc          = 0;
+    s_dump_line.len = 0;
 
     while (!zt_g_quit) {
         int timeout_ms = -1;
@@ -430,59 +477,27 @@ int run_dump(zt_ctx *c, int seconds) {
             now(&t);
             double rem = ts_diff_sec(&deadline, &t);
             if (rem <= 0) break;
-            timeout_ms = (int)(rem * 1000.0);
+            timeout_ms = (int)(rem * 1000.0) + 1;
         }
         int pr = poll(&pfd, 1, timeout_ms);
         if (pr < 0) {
             if (errno == EINTR) continue;
             break;
         }
-        if (pr == 0) break;
-        if (pfd.revents & (POLLERR | POLLNVAL | POLLHUP)) {
-            ssize_t r = read(c->serial.fd, rbuf, sizeof rbuf);
-            if (r > 0) {
-                log_write(c, rbuf, (size_t)r);
-                cast_record_o(rbuf, (size_t)r);
-                (void)zt_write_all(STDOUT_FILENO, rbuf, (size_t)r);
-                c->core.rx_bytes += (uint64_t)r;
-            }
+        if (pr == 0) continue; /* the deadline check above ends the capture */
+        bool hup = (pfd.revents & (POLLERR | POLLNVAL | POLLHUP)) != 0;
+        if (serial_drain(c, hup ? SIZE_MAX : RX_TICK_BYTES, dump_sink) != 0 || hup) {
+            if (!hup && errno != 0 && !link_errno(errno)) rc = 1;
             break;
         }
-        if (pfd.revents & POLLIN) {
-            for (;;) {
-                ssize_t r = read(c->serial.fd, rbuf, sizeof rbuf);
-                if (r > 0) {
-                    log_write(c, rbuf, (size_t)r);
-                    cast_record_o(rbuf, (size_t)r);
-                    (void)zt_write_all(STDOUT_FILENO, rbuf, (size_t)r);
-                    c->core.rx_bytes += (uint64_t)r;
-                    if (c->ext.hooks) {
-                        for (ssize_t i = 0; i < r; i++) {
-                            unsigned char b = rbuf[i];
-                            if (b == '\n' || hlen == sizeof hline) {
-                                hooks_on_line(c, hline, hlen);
-                                hlen = 0;
-                            } else if (b != '\r') {
-                                hline[hlen++] = b;
-                            }
-                        }
-                    }
-                    if ((size_t)r < sizeof rbuf) break;
-                    continue;
-                }
-                if (r == 0) break;
-                if (errno == EINTR) continue;
-                if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-                return 1;
-            }
-        }
+        hooks_reap(c);
     }
-    if (hlen > 0) hooks_on_line(c, hline, hlen);
+    if (s_dump_line.len > 0) hooks_on_line(c, s_dump_line.buf, s_dump_line.len);
     struct timespec t;
     now(&t);
     fprintf(stderr, "\nzyterm: captured %llu bytes in %.2fs\n",
             (unsigned long long)c->core.rx_bytes, ts_diff_sec(&t, &c->core.t_start));
-    return 0;
+    return rc;
 }
 
 /* ------------------------------ replay ----------------------------------- */
@@ -521,6 +536,8 @@ int run_replay(zt_ctx *c) {
                         "    \033[38;5;60m\xe2\x94\x94\033[0m "
                         "\033[38;5;245mCtrl+A x to exit\033[0m\r\n\0337",
                        c->core.replay_path);
+    /* snprintf reports the untruncated length (long device path): clamp. */
+    if (bn >= (int)sizeof banner) bn = (int)sizeof banner - 1;
     if (bn > 0) (void)zt_write_all(STDOUT_FILENO, banner, (size_t)bn);
     draw_hud(c);
     draw_input(c);
@@ -529,13 +546,19 @@ int run_replay(zt_ctx *c) {
     now(&c->core.t_start);
     c->core.t_last_hud   = c->core.t_start;
     c->core.t_last_paint = c->core.t_start;
-    /* per-byte delay; speed=1.0 => ~100us (~10kB/s), 0 => no delay */
-    long delay_ns = 0;
-    if (c->core.replay_speed > 0.0) delay_ns = (long)(100000.0 / c->core.replay_speed);
-    struct timespec pause = {0, delay_ns};
+    /* Pace: speed 1.0 ≈ 100 us per byte (~10 kB/s, a 115200-baud line); 0 means
+     * as fast as possible. Bytes go out in chunks of about one frame each. */
+    double byte_ms = c->core.replay_speed > 0.0 ? 0.1 / c->core.replay_speed : 0.0;
+    size_t chunk   = RX_SLICE;
+    if (byte_ms > 0.0 && byte_ms * RX_SLICE > FRAME_MS) {
+        chunk = (size_t)(FRAME_MS / byte_ms);
+        if (chunk == 0) chunk = 1;
+    }
 
-    unsigned char   rbuf[4096];
-    struct pollfd   pf = {.fd = STDIN_FILENO, .events = POLLIN};
+    unsigned char   rbuf[RX_SLICE];
+    struct pollfd   pf      = {.fd = STDIN_FILENO, .events = POLLIN};
+    double          due_ms  = 0.0; /* when the next chunk plays, from t_start */
+    bool            playing = true;
 
     while (!zt_g_quit) {
         if (zt_g_winch) {
@@ -543,93 +566,37 @@ int run_replay(zt_ctx *c) {
             query_winsize(c);
             apply_layout(c);
         }
-
-        /* drain stdin without blocking */
-        int pr = poll(&pf, 1, 0);
-        if (pr > 0 && (pf.revents & POLLIN)) {
-            for (;;) {
-                ssize_t r = read(STDIN_FILENO, rbuf, sizeof rbuf);
-                if (r > 0) {
-                    handle_stdin_chunk(c, rbuf, (size_t)r);
-                    /* short read → buffer drained; another read would
-                     * block (stdin is raw-mode blocking, VMIN=1) and
-                     * freeze replay until the user hits another key. */
-                    if ((size_t)r < sizeof rbuf) break;
-                    continue;
+        if (playing) {
+            struct timespec t;
+            now(&t);
+            if (ts_diff_sec(&t, &c->core.t_start) * 1000.0 >= due_ms) {
+                size_t got = fread(rbuf, 1, chunk, f);
+                if (got > 0) {
+                    rx_ingest(c, rbuf, got);
+                    due_ms += byte_ms * (double)got;
+                } else {
+                    playing = false;
+                    fclose(f);
+                    f = NULL;
+                    log_notice(c, "replay complete — press Ctrl+A x to quit");
                 }
-                if (r == 0) {
-                    zt_g_quit = 1;
-                    break;
-                }
-                if (errno == EINTR) continue;
-                break;
             }
         }
-
-        size_t got = fread(rbuf, 1, sizeof rbuf, f);
-        if (got == 0) break;
-        log_write(c, rbuf, got);
-        render_rx(c, rbuf, got);
-        if (c->tui.ui_dirty && !c->tui.popup_active) {
-            if (c->tui.sb_redraw) {
-                redraw_scrollback(c);
-                if (c->tui.sb_offset == 0) {
-                    char mv[32];
-                    snprintf(mv, sizeof mv, "\033[%d;1H\0337", c->tui.rows - 1);
-                    ob_cstr(mv);
-                }
-                c->tui.sb_redraw = false;
-            }
-            draw_hud(c);
-            draw_input(c);
-            c->tui.ui_dirty = false;
-        }
+        paint_if_due(c);
         ob_flush();
-        if (delay_ns > 0) nanosleep(&pause, NULL);
+
+        int timeout = loop_timeout_ms(c);
+        if (playing) {
+            struct timespec t;
+            now(&t);
+            double left = due_ms - ts_diff_sec(&t, &c->core.t_start) * 1000.0;
+            int    ms   = left > 0 ? (left < 1000.0 ? (int)left + 1 : 1000) : 0;
+            if (ms < timeout) timeout = ms;
+        }
+        pf.revents = 0;
+        if (poll(&pf, 1, timeout) > 0) pump_stdin(c, pf.revents);
+        if (c->ext.hooks) hooks_reap(c);
     }
-    fclose(f);
-    log_notice(c, "replay complete — press Ctrl+A x to quit");
-    /* keep UI alive for inspection */
-    while (!zt_g_quit) {
-        if (zt_g_winch) {
-            zt_g_winch = 0;
-            query_winsize(c);
-            apply_layout(c);
-        }
-        int pr = poll(&pf, 1, ZT_HUD_REFRESH_MS);
-        if (pr > 0 && (pf.revents & POLLIN)) {
-            for (;;) {
-                ssize_t r = read(STDIN_FILENO, rbuf, sizeof rbuf);
-                if (r > 0) {
-                    handle_stdin_chunk(c, rbuf, (size_t)r);
-                    /* short read → drained; second read() would block
-                     * since stdin is in raw blocking mode (VMIN=1). */
-                    if ((size_t)r < sizeof rbuf) break;
-                    continue;
-                }
-                if (r == 0) {
-                    zt_g_quit = 1;
-                    break;
-                }
-                if (errno == EINTR) continue;
-                break;
-            }
-        }
-        if (c->tui.ui_dirty && !c->tui.popup_active) {
-            if (c->tui.sb_redraw) {
-                redraw_scrollback(c);
-                if (c->tui.sb_offset == 0) {
-                    char mv[32];
-                    snprintf(mv, sizeof mv, "\033[%d;1H\0337", c->tui.rows - 1);
-                    ob_cstr(mv);
-                }
-                c->tui.sb_redraw = false;
-            }
-            draw_hud(c);
-            draw_input(c);
-            c->tui.ui_dirty = false;
-        }
-        ob_flush();
-    }
+    if (f) fclose(f);
     return 0;
 }

@@ -51,6 +51,7 @@ void framing_reset(zt_ctx *c) {
     c->proto.cobs_pending  = 0;
     c->proto.len16_have    = 0;
     c->proto.len16_need    = 0;
+    c->proto.len16_skip    = 0;
     c->proto.len16_lenb[0] = 0;
     c->proto.len16_lenb[1] = 0;
 }
@@ -84,6 +85,7 @@ static void frame_dispatch(zt_ctx *c) {
     }
 
     c->core.rx_sink(c, c->proto.buf, n);
+    if (c->core.rx_frame_end) c->core.rx_frame_end(c);
     c->proto.len = 0;
 }
 
@@ -197,12 +199,24 @@ static void feed_len16(zt_ctx *c, const unsigned char *buf, size_t n) {
      * so framing_reset() and per-pane isolation work — previously these
      * were file-static and shared across all callers. */
     for (size_t i = 0; i < n; i++) {
+        if (c->proto.len16_skip > 0) {
+            size_t k = n - i < c->proto.len16_skip ? n - i : c->proto.len16_skip;
+            c->proto.len16_skip -= k;
+            i += k - 1;
+            continue;
+        }
         if (c->proto.len16_have < 2) {
             c->proto.len16_lenb[c->proto.len16_have++] = buf[i];
             if (c->proto.len16_have == 2) {
                 c->proto.len16_need =
                     (size_t)c->proto.len16_lenb[0] | ((size_t)c->proto.len16_lenb[1] << 8);
                 if (c->proto.len16_need > sizeof c->proto.buf) {
+                    /* Too big to buffer: discard exactly this frame's payload.
+                     * Hunting for the next header right away read the payload
+                     * itself as length fields and never re-synced (ZT-064). */
+                    set_flash(c, "\xe2\x9a\xa0 %zu-byte frame skipped (max %zu)",
+                              c->proto.len16_need, sizeof c->proto.buf);
+                    c->proto.len16_skip = c->proto.len16_need;
                     c->proto.len16_have = 0;
                     c->proto.len16_need = 0;
                 } else {

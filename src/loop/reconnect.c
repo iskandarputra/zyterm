@@ -48,6 +48,9 @@ int reconnect_attempt(zt_ctx *c) {
                                c->serial.parity, c->serial.stop_bits, c->serial.flow);
     if (fd < 0) return -1;
     c->serial.fd = fd;
+    /* New stream: a half-received frame, escape or character from before the
+     * drop must not swallow or corrupt the first new bytes. */
+    rx_reset_decoders(c);
     return 0;
 }
 
@@ -136,9 +139,8 @@ void run_reconnect_loop(zt_ctx *c) {
     draw_input(c);
     c->tui.ui_dirty = false;
 
-    unsigned char rbuf[ZT_READ_CHUNK];
-    int           dots          = 0;
-    bool          popup_visible = false;
+    int  dots          = 0;
+    bool popup_visible = false;
     /* If the user wasn't already scrolling, drop the modal in. */
     if (c->tui.sb_offset == 0) {
         draw_disconnect_popup(c, dots);
@@ -147,6 +149,8 @@ void run_reconnect_loop(zt_ctx *c) {
     }
     ob_flush();
 
+    struct timespec last_try;
+    now(&last_try);
     while (!zt_g_quit) {
         if (zt_g_winch) {
             zt_g_winch = 0;
@@ -157,27 +161,22 @@ void run_reconnect_loop(zt_ctx *c) {
             draw_input(c);
             popup_visible = false; /* force re-draw of popup below if needed */
         }
-        struct pollfd sp = {.fd = STDIN_FILENO, .events = POLLIN};
-        int           pr = poll(&sp, 1, ZT_RECONNECT_MS);
-        if (pr > 0 && (sp.revents & POLLIN)) {
-            for (;;) {
-                ssize_t r = read(STDIN_FILENO, rbuf, sizeof rbuf);
-                if (r > 0) {
-                    handle_stdin_chunk(c, rbuf, (size_t)r);
-                    /* stdin is blocking (raw mode VMIN=1); short read means
-                     * the kernel buffer is drained — looping would block
-                     * the reconnect tick forever, leaving Ctrl+A x stuck. */
-                    if ((size_t)r < sizeof rbuf) break;
-                    continue;
-                }
-                if (r == 0) {
-                    zt_g_quit = 1;
-                    break;
-                }
-                if (errno == EINTR) continue;
-                break;
-            }
-            if (zt_g_quit) break;
+        /* Services stay up while the device is away: a browser or an attached
+         * session keeps working, and metrics can report the outage. */
+        struct pollfd   p[48] = {{.fd = STDIN_FILENO, .events = POLLIN}};
+        size_t          np    = 1 + services_poll_fds(c, p + 1, sizeof p / sizeof p[0] - 1);
+        struct timespec t;
+        now(&t);
+        int left = ZT_RECONNECT_MS - (int)(ts_diff_sec(&t, &last_try) * 1000.0);
+        int pr   = poll(p, np, left > 0 ? left : 0);
+        if (pr > 0) pump_stdin(c, p[0].revents);
+        if (zt_g_quit) break;
+        services_tick(c);
+        now(&t);
+        /* Service traffic alone must not speed up the retry cadence. */
+        if (pr > 0 && !p[0].revents && ts_diff_sec(&t, &last_try) * 1000.0 < ZT_RECONNECT_MS) {
+            ob_flush();
+            continue;
         }
 
         /* Repaint logic. Three cases:
@@ -214,6 +213,7 @@ void run_reconnect_loop(zt_ctx *c) {
         }
         ob_flush();
 
+        now(&last_try);
         if (reconnect_attempt(c) == 0) {
             /* Restart the RX worker (if --threaded) now that
              * c->serial.fd is valid again — it'll dup the new fd. */

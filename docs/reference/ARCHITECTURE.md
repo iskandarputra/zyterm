@@ -29,7 +29,7 @@ shared state struct lives in `src/zt_ctx.h`.
 | `render/`  | `internal/render.h` | The RX byte-stream → screen pipeline (`render_rx`, `rx_ingest`, colorizing, hex view) and the throughput sparkline. |
 | `tui/`     | `internal/tui.h`    | Terminal UI: HUD, input bar, dialogs, search/rename overlays, settings menu, the less-style pager, the fuzzy finder, and the scrollback viewport + mouse text-selection/copy (`scrollback_view.c`). |
 | `net/`     | `internal/net.h`    | Network-facing services: the HTTP/SSE/WS bridge + Prometheus `--metrics` exporter, and the detach/attach session multiplexer (local UNIX sockets). |
-| `ext/`     | `internal/ext.h`    | Optional extensions: bookmarks, `--diff`, the `--filter` subprocess, log-level mute, profiles + inotify hot-reload, and event hooks. |
+| `ext/`     | `internal/ext.h`    | Optional extensions: bookmarks, `--diff`, the `--filter` subprocess, profiles + inotify hot-reload, and event hooks. |
 | `loop/`    | `internal/loop.h`   | Event-loop primitives + cross-layer orchestrators: keyboard input parsing (`input.c`), the TX send pipeline (`send.c`), the optional `--threaded` reader (`rx_thread.c`), autobaud (`autobaud.c`), the reconnect wait-loop (`reconnect.c`), and the top-level run modes incl. the `rx_ingest` dispatcher (`runtime.c`). |
 | `main.c`   | (no header)         | CLI parsing (`getopt_long`), context init, and the `zyterm_main` entry point. The only non-`loop/` translation unit that includes the umbrella / reaches into `loop/`. |
 

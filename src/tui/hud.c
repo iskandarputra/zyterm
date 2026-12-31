@@ -181,7 +181,7 @@ void draw_hud(zt_ctx *c) {
     if (has_flash)
         snprintf(flashseg, sizeof flashseg, "  \033[38;5;214m\xe2\x96\xb8 %s", c->tui.flash);
 
-    char right[512];
+    char right[1024];
     snprintf(right, sizeof right, "%s%s  \033[38;5;238m\xe2\x94\x82  \033[38;5;245m%s ", modes,
              flashseg, up);
 
@@ -301,6 +301,13 @@ void apply_layout(zt_ctx *c) {
     char buf[96];
     int  n = snprintf(buf, sizeof buf, "\033[2J\033[2;%dr\033[2;1H\0337", c->tui.rows - 1);
     if (n > 0) ob_write(buf, (size_t)n);
+    /* The clear above wiped the body: have the next frame bring the history back.
+     * Without this every resize, popup close and Ctrl+A command left the screen
+     * blank until new data arrived (ZT-072). */
+    if (c->log.sb_count > 0) {
+        c->tui.sb_redraw = true;
+        c->tui.ui_dirty  = true;
+    }
     draw_hud(c);
     draw_input(c);
     ob_flush();

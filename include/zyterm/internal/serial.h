@@ -22,6 +22,7 @@ bool serial_open_err_transient(int err);
 int  setup_serial(const char *path, unsigned baud, int data_bits, char parity, int stop_bits,
                   int flow);
 int  apply_flow(int fd, int flow);
+int  apply_char_format(int fd, int data_bits, char parity, int stop_bits);
 int  try_reopen_serial(const char *path, unsigned baud, int data_bits, char parity,
                        int stop_bits, int flow);
 
@@ -54,6 +55,8 @@ bool transport_is_url(const char *device);
  *  when the scheme requires Telnet IAC escaping (telnet://). Returns the
  *  fd, or -1 on connect failure (errno set). zt_die() on bad URL. */
 int transport_open(const char *url, bool *out_telnet);
+/** Human-readable reason the last @ref transport_open failed. */
+const char *transport_last_error(void);
 
 /** Strip Telnet IAC sequences in-place from an incoming buffer.
  *  @c st carries the parser across read boundaries. Returns the number

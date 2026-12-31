@@ -527,14 +527,16 @@ bool clipboard_native_set(const char *buf, size_t n) {
     }
 
     if (!g.running) {
-        if (pipe(g.wakefd) < 0) {
+        if (pipe2(g.wakefd, O_CLOEXEC | O_NONBLOCK) < 0) {
             g.init_failed = true;
             pthread_mutex_unlock(&g.mu);
             return false;
         }
-        fcntl(g.wakefd[0], F_SETFL, O_NONBLOCK);
-        fcntl(g.wakefd[1], F_SETFL, O_NONBLOCK);
-        if (pthread_create(&g.tid, NULL, worker_main, NULL) != 0) {
+        sigset_t saved;
+        zt_thread_sigmask_begin(&saved);
+        int prc = pthread_create(&g.tid, NULL, worker_main, NULL);
+        zt_thread_sigmask_end(&saved);
+        if (prc != 0) {
             close(g.wakefd[0]);
             close(g.wakefd[1]);
             g.wakefd[0] = g.wakefd[1] = -1;

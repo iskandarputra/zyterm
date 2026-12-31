@@ -100,12 +100,15 @@ embedded protocol in the field:
 
 | Mode | Name | Poly | Init | Reflect | XOR-out | Width | Typical use |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ZT_CRC_CCITT` | `ccitt` | `0x1021` | `0xFFFF` | no | none | 2 B | XMODEM-CRC, Zephyr, BT HCI |
+| `ZT_CRC_CCITT` | `ccitt` | `0x1021` | `0xFFFF` | no | none | 2 B | CCITT-FALSE: many MCU protocols |
 | `ZT_CRC_IBM` | `modbus` | `0xA001` (refl `0x8005`) | `0xFFFF` | in/out | none | 2 B | Modbus, IBM CRC-16 |
 | `ZT_CRC_CRC32` | `crc32` | `0xEDB88320` (refl `0x04C11DB7`) | `0xFFFFFFFF` | in/out | `0xFFFFFFFF` | 4 B | PKZIP, IEEE, Ethernet |
 
-The implementations are deliberately **table-free** (`crc_ccitt`/`crc_modbus`/`crc_32`,
-`src/core/crc.c:25-53`): a per-byte loop of eight shift-and-conditional-XOR steps, no
+XMODEM and YMODEM use the same polynomial with init `0x0000`, which is a different CRC; that is
+`crc16_xmodem()`, not a `--crc` mode.
+
+The implementations are deliberately **table-free** (`crc_1021`/`crc_modbus`/`crc_32`,
+`src/core/crc.c`): a per-byte loop of eight shift-and-conditional-XOR steps, no
 256-entry lookup table. The trade is a few cycles per byte for zero static data and a
 tiny footprint, which fits the single-binary, libc-only ethos
 ([../reference/ARCHITECTURE.md](../reference/ARCHITECTURE.md)) — and at serial baud
@@ -165,4 +168,4 @@ but both are tracked so they aren't reintroduced. See
 
 ---
 
-_Last updated: 2026-06-03._
+_Last updated: 2026-12-31._

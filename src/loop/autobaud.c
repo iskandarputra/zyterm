@@ -32,10 +32,10 @@ static const unsigned kRates[] = {9600,   19200,   38400,   57600,   115200,  23
 
 int autobaud_probe(zt_ctx *c) {
     if (!c || !c->serial.device) return -1;
+    if (c->serial.is_socket) return -1; /* no line rate to probe on a TCP link */
     /* Pause the RX worker so we can swap c->serial.fd without racing
      * its read(). Unpaused on both exit paths below. */
     rx_thread_pause(c);
-    int      best_fd    = -1;
     unsigned best_rate  = 0;
     double   best_score = 0.0;
     for (size_t i = 0; i < sizeof kRates / sizeof kRates[0]; i++) {
@@ -57,29 +57,37 @@ int autobaud_probe(zt_ctx *c) {
             }
         }
         double score = (total == 0) ? 0.0 : (double)printable / (double)total;
-        if (score > best_score || (score == best_score && kRates[i] > best_rate)) {
-            if (best_fd >= 0) close(best_fd);
-            best_fd    = fd;
+        if (total > 0 && score >= best_score) { /* ties go to the higher rate */
             best_rate  = kRates[i];
             best_score = score;
-        } else {
-            close(fd);
         }
+        close(fd);
         set_flash(c, "autobaud: %u  score=%.2f", kRates[i], score);
     }
     /* Reject a no-evidence result: with an idle or all-binary device every
      * rate ties at score 0.0 and the tie-break would otherwise adopt the
      * highest rate as a bogus "match" (ZT-038). Require real printable
-     * traffic; on failure keep the caller's default-baud fd untouched (we
-     * never assigned c->serial.fd here) so the session stays usable. */
-    if (best_fd < 0 || best_score < ZT_AUTOBAUD_MIN_SCORE) {
-        if (best_fd >= 0) close(best_fd);
+     * traffic; on failure go back to the rate the caller had.
+     *
+     * Either way the line speed has to be programmed again: termios belongs to
+     * the device, not the fd, so after the scan the port sits at the last rate
+     * tried (4 Mbaud), whatever fd we go on to use (ZT-062). */
+    bool     ok   = best_rate != 0 && best_score >= ZT_AUTOBAUD_MIN_SCORE;
+    unsigned rate = ok ? best_rate : c->serial.baud;
+    int      fd   = try_reopen_serial(c->serial.device, rate, c->serial.data_bits,
+                                      c->serial.parity, c->serial.stop_bits, c->serial.flow);
+    if (fd >= 0) {
+        if (c->serial.fd >= 0) close(c->serial.fd);
+        c->serial.fd = fd;
+        rx_reset_decoders(c);
+    } else
+        ok = false;
+    if (!ok) {
+        set_flash(c, "autobaud: no readable traffic \xe2\x80\x94 staying at %u", c->serial.baud);
         rx_thread_unpause(c);
         return -1;
     }
-    if (c->serial.fd >= 0) close(c->serial.fd);
-    c->serial.fd   = best_fd;
-    c->serial.baud = best_rate;
+    c->serial.baud = rate;
     log_notice(c, "autobaud: chose %u bps (score %.2f)", best_rate, best_score);
     rx_thread_unpause(c);
     return 0;

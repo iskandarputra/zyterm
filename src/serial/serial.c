@@ -137,60 +137,40 @@ bool serial_open_err_transient(int err) {
     }
 }
 
-int setup_serial(const char *path, unsigned baud, int data_bits, char parity, int stop_bits,
-                 int flow) {
-    /* Network transport: tcp:// telnet:// rfc2217:// — return a connected
-     * socket fd; the rest of zyterm uses poll/read/write which are fd-agnostic.
-     * Termios baud / framing flags are silently ignored on a socket; for
-     * RFC 2217 the future implementation will negotiate them on-wire. */
-    if (transport_is_url(path)) {
-        bool telnet = false;
-        int  fd     = transport_open(path, &telnet);
-        if (fd < 0) zt_die("zyterm: connect %s: %s", path, strerror(errno));
-        (void)baud;
-        (void)data_bits;
-        (void)parity;
-        (void)stop_bits;
-        (void)flow;
-        return fd;
-    }
-
-    int fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
-    if (fd < 0) zt_die("zyterm: open(%s): %s", path, strerror(errno));
-    /* Close fd before every zt_die below: in embedded mode zt_die siglongjmps
-     * back to the host instead of exit()ing, so a bare die here would leak the
-     * open descriptor for the life of the long-lived host (ZT-047). Preserve
-     * errno across close() so the diagnostic stays accurate. */
-    if (!isatty(fd)) {
-        close(fd);
-        zt_die("zyterm: %s is not a TTY", path);
-    }
-
-    struct termios t;
-    if (tcgetattr(fd, &t) < 0) {
-        int e = errno;
-        close(fd);
-        errno = e;
-        zt_die("zyterm: tcgetattr: %s", strerror(errno));
-    }
-    t.c_iflag &= ~(tcflag_t)(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON |
-                             IXOFF | IXANY);
-    t.c_oflag &= ~(tcflag_t)OPOST;
-    t.c_lflag &= ~(tcflag_t)(ECHO | ECHONL | ICANON | ISIG | IEXTEN);
-    t.c_cflag &= ~(tcflag_t)(CSIZE | PARENB | PARODD | CSTOPB | CRTSCTS);
+/* Set the 8N1-style character format bits in @p t. */
+static void set_char_format(struct termios *t, int data_bits, char parity, int stop_bits) {
+    t->c_cflag &= ~(tcflag_t)(CSIZE | PARENB | PARODD | CSTOPB);
     switch (data_bits) {
-    case 5: t.c_cflag |= CS5; break;
-    case 6: t.c_cflag |= CS6; break;
-    case 7: t.c_cflag |= CS7; break;
-    default: t.c_cflag |= CS8; break;
+    case 5: t->c_cflag |= CS5; break;
+    case 6: t->c_cflag |= CS6; break;
+    case 7: t->c_cflag |= CS7; break;
+    default: t->c_cflag |= CS8; break;
     }
     if (parity == 'e' || parity == 'E')
-        t.c_cflag |= PARENB;
+        t->c_cflag |= PARENB;
     else if (parity == 'o' || parity == 'O')
-        t.c_cflag |= PARENB | PARODD;
-    if (stop_bits == 2) t.c_cflag |= CSTOPB;
-    if (flow == 1) t.c_cflag |= CRTSCTS;
-    if (flow == 2) t.c_iflag |= IXON | IXOFF;
+        t->c_cflag |= PARENB | PARODD;
+    if (stop_bits == 2) t->c_cflag |= CSTOPB;
+}
+
+static void set_flow(struct termios *t, int flow) {
+    t->c_cflag &= ~(tcflag_t)CRTSCTS;
+    t->c_iflag &= ~(tcflag_t)(IXON | IXOFF | IXANY);
+    if (flow == 1) t->c_cflag |= CRTSCTS;
+    if (flow == 2) t->c_iflag |= IXON | IXOFF;
+}
+
+/* Put an open tty into raw mode with the requested line settings. Returns NULL
+ * on success, else the name of the step that failed with errno set. */
+static const char *configure_tty(int fd, unsigned baud, int data_bits, char parity,
+                                 int stop_bits, int flow) {
+    struct termios t;
+    if (tcgetattr(fd, &t) < 0) return "tcgetattr";
+    t.c_iflag &= ~(tcflag_t)(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL);
+    t.c_oflag &= ~(tcflag_t)OPOST;
+    t.c_lflag &= ~(tcflag_t)(ECHO | ECHONL | ICANON | ISIG | IEXTEN);
+    set_char_format(&t, data_bits, parity, stop_bits);
+    set_flow(&t, flow);
     t.c_cflag |= CREAD | CLOCAL;
     t.c_cc[VMIN]  = 0;
     t.c_cc[VTIME] = 0;
@@ -199,107 +179,76 @@ int setup_serial(const char *path, unsigned baud, int data_bits, char parity, in
     if (sp != (speed_t)-1) {
         cfsetispeed(&t, sp);
         cfsetospeed(&t, sp);
-        if (tcsetattr(fd, TCSANOW, &t) < 0) {
-            int e = errno;
-            close(fd);
-            errno = e;
-            zt_die("zyterm: tcsetattr: %s", strerror(errno));
-        }
-    } else {
-        if (tcsetattr(fd, TCSANOW, &t) < 0) {
-            int e = errno;
-            close(fd);
-            errno = e;
-            zt_die("zyterm: tcsetattr: %s", strerror(errno));
-        }
-        if (set_custom_baud(fd, baud) < 0) {
-            int e = errno;
-            close(fd);
-            errno = e;
-            zt_die("zyterm: custom baud %u: %s", baud, strerror(errno));
-        }
+    }
+    if (tcsetattr(fd, TCSANOW, &t) < 0) return "tcsetattr";
+    if (sp == (speed_t)-1 && set_custom_baud(fd, baud) < 0) return "custom baud";
+    return NULL;
+}
+
+/* Shared open path. Returns the fd, or -1 with errno set and, when @p stage is
+ * non-NULL, the failing step. The fd never outlives a failure: zt_die()
+ * siglongjmps when embedded, so a caller that died with it open would leak it
+ * for the life of the host (ZT-047). */
+static int open_tty(const char *path, unsigned baud, int data_bits, char parity, int stop_bits,
+                    int flow, const char **stage) {
+    int fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) {
+        if (stage) *stage = "open";
+        return -1;
+    }
+    const char *failed = isatty(fd) ? configure_tty(fd, baud, data_bits, parity, stop_bits, flow)
+                                    : "isatty";
+    if (failed) {
+        int e = errno;
+        close(fd);
+        errno = e;
+        if (stage) *stage = failed;
+        return -1;
     }
     (void)tcflush(fd, TCIOFLUSH);
     return fd;
+}
+
+int setup_serial(const char *path, unsigned baud, int data_bits, char parity, int stop_bits,
+                 int flow) {
+    /* Network transport: tcp:// telnet:// — return a connected socket fd; the
+     * rest of zyterm uses poll/read/write which are fd-agnostic. Baud and
+     * framing are ignored on a socket; RFC 2217 would negotiate them on-wire. */
+    if (transport_is_url(path)) {
+        int fd = transport_open(path, NULL);
+        if (fd < 0) zt_die("zyterm: connect %s: %s", path, transport_last_error());
+        return fd;
+    }
+
+    const char *stage = "open";
+    int         fd    = open_tty(path, baud, data_bits, parity, stop_bits, flow, &stage);
+    if (fd >= 0) return fd;
+    if (!strcmp(stage, "open")) zt_die("zyterm: open(%s): %s", path, strerror(errno));
+    if (!strcmp(stage, "isatty")) zt_die("zyterm: %s is not a TTY", path);
+    if (!strcmp(stage, "custom baud"))
+        zt_die("zyterm: custom baud %u: %s", baud, strerror(errno));
+    zt_die("zyterm: %s: %s", stage, strerror(errno));
 }
 
 /* Apply flow control change on an already-open fd (runtime toggle). */
 int apply_flow(int fd, int flow) {
     struct termios t;
     if (tcgetattr(fd, &t) < 0) return -1;
-    t.c_cflag &= ~(tcflag_t)CRTSCTS;
-    t.c_iflag &= ~(tcflag_t)(IXON | IXOFF | IXANY);
-    if (flow == 1) t.c_cflag |= CRTSCTS;
-    if (flow == 2) t.c_iflag |= IXON | IXOFF;
+    set_flow(&t, flow);
+    return tcsetattr(fd, TCSANOW, &t);
+}
+
+/* Apply data bits / parity / stop bits on an already-open fd (settings menu). */
+int apply_char_format(int fd, int data_bits, char parity, int stop_bits) {
+    struct termios t;
+    if (tcgetattr(fd, &t) < 0) return -1;
+    set_char_format(&t, data_bits, parity, stop_bits);
     return tcsetattr(fd, TCSANOW, &t);
 }
 
 /* Non-fatal reopen for reconnect path: returns -1 on failure. */
 int try_reopen_serial(const char *path, unsigned baud, int data_bits, char parity,
                       int stop_bits, int flow) {
-    /* Network transport — non-fatal connect. */
-    if (transport_is_url(path)) {
-        bool telnet = false;
-        int  fd     = transport_open(path, &telnet);
-        if (fd < 0) return -1;
-        (void)baud;
-        (void)data_bits;
-        (void)parity;
-        (void)stop_bits;
-        (void)flow;
-        return fd;
-    }
-
-    int fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
-    if (fd < 0) return -1;
-    if (!isatty(fd)) {
-        close(fd);
-        return -1;
-    }
-    struct termios t;
-    if (tcgetattr(fd, &t) < 0) {
-        close(fd);
-        return -1;
-    }
-    t.c_iflag &= ~(tcflag_t)(IGNBRK | BRKINT | PARMRK | ISTRIP | INLCR | IGNCR | ICRNL | IXON |
-                             IXOFF | IXANY);
-    t.c_oflag &= ~(tcflag_t)OPOST;
-    t.c_lflag &= ~(tcflag_t)(ECHO | ECHONL | ICANON | ISIG | IEXTEN);
-    t.c_cflag &= ~(tcflag_t)(CSIZE | PARENB | PARODD | CSTOPB | CRTSCTS);
-    switch (data_bits) {
-    case 5: t.c_cflag |= CS5; break;
-    case 6: t.c_cflag |= CS6; break;
-    case 7: t.c_cflag |= CS7; break;
-    default: t.c_cflag |= CS8; break;
-    }
-    if (parity == 'e' || parity == 'E')
-        t.c_cflag |= PARENB;
-    else if (parity == 'o' || parity == 'O')
-        t.c_cflag |= PARENB | PARODD;
-    if (stop_bits == 2) t.c_cflag |= CSTOPB;
-    if (flow == 1) t.c_cflag |= CRTSCTS;
-    if (flow == 2) t.c_iflag |= IXON | IXOFF;
-    t.c_cflag |= CREAD | CLOCAL;
-    t.c_cc[VMIN]  = 0;
-    t.c_cc[VTIME] = 0;
-    speed_t sp    = baud_to_speed(baud);
-    if (sp != (speed_t)-1) {
-        cfsetispeed(&t, sp);
-        cfsetospeed(&t, sp);
-        if (tcsetattr(fd, TCSANOW, &t) < 0) {
-            close(fd);
-            return -1;
-        }
-    } else {
-        if (tcsetattr(fd, TCSANOW, &t) < 0) {
-            close(fd);
-            return -1;
-        }
-        if (set_custom_baud(fd, baud) < 0) {
-            close(fd);
-            return -1;
-        }
-    }
-    (void)tcflush(fd, TCIOFLUSH);
-    return fd;
+    if (transport_is_url(path)) return transport_open(path, NULL);
+    return open_tty(path, baud, data_bits, parity, stop_bits, flow, NULL);
 }

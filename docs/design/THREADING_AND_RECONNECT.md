@@ -51,17 +51,20 @@ publishes bytes with a `release` store to `head` after writing them; the consume
 drain copies out in up to two contiguous spans to avoid a byte-by-byte loop across the
 wrap (`:217-222`).
 
-**A wake pipe.** A non-blocking `pipe2(O_CLOEXEC | O_NONBLOCK)` (`:146`) lets the worker
-nudge the main loop's `poll()` when it has enqueued data (`wake_main()`, `:58`). The
-main thread polls the read end alongside stdin and the HTTP fds; on drain it empties any
-pending wake bytes so `poll()` doesn't spin (`:224-228`). The write is best-effort: if
-the pipe is full the worker doesn't care, because there is already a pending wake.
+**A wake pipe.** A non-blocking pipe lets the worker nudge the main loop's `poll()`
+(`wake_main()`). Wake-ups are coalesced: the worker writes a byte only when the atomic
+`wake_pending` flag goes from 0 to 1, so a busy line costs one wake per drain, not one per
+read. When the consumer finds the ring empty it empties the pipe, clears the flag and looks
+at the ring once more; the order is what makes a lost wake-up impossible.
 
-**Shutdown is race-free by construction** (`rx_thread_stop`, `:174`): main flips
-`running` to 0 (release), then `atomic_exchange`s `local_fd` to -1 and `close()`s the old
-dup. Closing the dup makes any blocked `read()` in the worker return `EBADF`, which the
-worker treats as a clean exit (`:97`); main then `pthread_join`s. Without the close, the
-worker could sleep up to 50 ms on an error backoff before noticing the stop flag.
+**The worker sleeps in `poll()`** on its dup and a stop `eventfd`, so an idle line costs no
+CPU and new data is picked up at once. On end-of-stream or a hard error it sets `link_down`,
+wakes main and exits.
+
+**Shutdown is race-free by construction** (`join_worker`): main flips `running` to 0
+(release), exchanges `local_fd` to -1 and signals the eventfd, which wakes the worker
+wherever it is. Main joins, and only then closes the dup. `rx_thread_pause()` also passes
+whatever is left in the ring through the RX pipeline before freeing it.
 
 ### What the reader thread does *not* touch
 
@@ -164,4 +167,4 @@ reconnect and by autobaud, so there is exactly one fd-swap protocol in the codeb
 
 ---
 
-_Last updated: 2026-06-03._
+_Last updated: 2026-12-31._

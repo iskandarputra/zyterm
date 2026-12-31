@@ -18,12 +18,14 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -38,6 +40,18 @@ static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0
  * Environment-aware: skip helpers that need a display server we don't
  * have — avoids wasteful fork+exec on pure-Wayland (no xclip) or
  * headless (no wl-copy) systems. */
+/* Total time a clipboard helper may hold up the event loop: it runs from a mouse
+ * release, and a helper stuck on a dead display server would otherwise freeze
+ * the UI for good (ZT-059, INVARIANTS §3). */
+#define CLIP_HELPER_MS 1000
+
+static int ms_left(const struct timespec *t0) {
+    struct timespec t;
+    now(&t);
+    int left = CLIP_HELPER_MS - (int)(ts_diff_sec(&t, t0) * 1000.0);
+    return left > 0 ? left : 0;
+}
+
 static const char *clipboard_pipe(const char *buf, size_t n) {
     const char *wl_disp = getenv("WAYLAND_DISPLAY");
     const char *x_disp  = getenv("DISPLAY");
@@ -55,7 +69,7 @@ static const char *clipboard_pipe(const char *buf, size_t n) {
         if (helpers[h].env == 1 && (!wl_disp || !*wl_disp)) continue;
         if (helpers[h].env == 2 && (!x_disp || !*x_disp)) continue;
         int fds[2];
-        if (pipe(fds) < 0) continue;
+        if (pipe2(fds, O_CLOEXEC) < 0) continue;
         pid_t pid = fork();
         if (pid < 0) {
             close(fds[0]);
@@ -73,27 +87,40 @@ static const char *clipboard_pipe(const char *buf, size_t n) {
                 dup2(devnull, STDERR_FILENO);
                 if (devnull > STDERR_FILENO) close(devnull);
             }
+            zt_child_reset_signals();
             execvp(helpers[h].argv[0], (char *const *)helpers[h].argv);
             _exit(127);
         }
         close(fds[0]);
-        /* Ignore SIGPIPE in case the helper exits early. */
-        struct sigaction old_pipe, ign = {0};
-        ign.sa_handler = SIG_IGN;
-        sigaction(SIGPIPE, &ign, &old_pipe);
+        /* SIGPIPE is ignored process-wide (INVARIANTS §2), so a helper that
+         * exits early shows up as EPIPE. */
+        (void)fcntl(fds[1], F_SETFL, O_NONBLOCK);
+        struct timespec t0;
+        now(&t0);
         size_t off = 0;
         while (off < n) {
             ssize_t w = write(fds[1], buf + off, n - off);
-            if (w < 0) {
-                if (errno == EINTR) continue;
-                break;
+            if (w > 0) {
+                off += (size_t)w;
+                continue;
             }
-            off += (size_t)w;
+            if (w < 0 && errno == EINTR) continue;
+            if (w < 0 && errno != EAGAIN && errno != EWOULDBLOCK) break;
+            struct pollfd pf   = {.fd = fds[1], .events = POLLOUT};
+            int           left = ms_left(&t0);
+            if (left == 0 || (poll(&pf, 1, left) <= 0 && errno != EINTR)) break;
         }
         close(fds[1]);
-        sigaction(SIGPIPE, &old_pipe, NULL);
-        int status = 0;
-        if (waitpid(pid, &status, 0) < 0) continue;
+        int   status = 0;
+        pid_t r;
+        while ((r = waitpid(pid, &status, WNOHANG)) == 0 && ms_left(&t0) > 0)
+            usleep(2000);
+        if (r == 0) {
+            kill(pid, SIGKILL);
+            (void)waitpid(pid, &status, 0);
+            continue;
+        }
+        if (r < 0) continue;
         if (WIFEXITED(status) && WEXITSTATUS(status) == 0 && off == n) return helpers[h].name;
         /* exec failed (127) or helper rejected — try next */
     }
@@ -140,11 +167,15 @@ static const char *clipboard_file(const char *buf, size_t n) {
         snprintf(fpath, sizeof fpath, "/tmp/zyterm-%d", (int)getpid());
     }
     (void)mkdir(fpath, 0700);
+    /* The /tmp name is predictable: don't write into a directory, or through a
+     * symlink, that another user got there first with. */
+    struct stat st;
+    if (stat(fpath, &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != geteuid()) return NULL;
 
     size_t dlen = strlen(fpath);
     snprintf(fpath + dlen, sizeof fpath - dlen, "/clipboard");
 
-    int fd = open(fpath, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    int fd = open(fpath, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (fd < 0) return NULL;
 
     size_t off = 0;

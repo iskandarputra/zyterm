@@ -23,7 +23,7 @@ absent or marked deferred below is not a working feature.
 |------|-------|-------|
 | Framing | ✅ | `raw`, `cobs`, `slip`, `hdlc`, `lenpfx` via `--frame` (`src/proto/framing.c`); cycle live with `Ctrl+A F`. |
 | CRC | ✅ | `none`, `ccitt`, `ibm`, `crc32` via `--crc`; cycle live with `Ctrl+A K`. |
-| File transfer | ✅ | XMODEM-CRC, YMODEM, ZMODEM (via `lrzsz`) — `src/proto/xmodem.c`. |
+| File transfer | 🟡 | XMODEM-CRC, YMODEM, ZMODEM (via `lrzsz`) engines in `src/proto/xmodem.c`, interoperable with `lrzsz`. **No flag or key starts them in the shipped binary** (ZT-078). |
 | Autobaud | ✅ | `--autobaud` flag and `Ctrl+A A` probe. |
 | Reconnect & discovery | ✅ | On by default ([ADR-0004](../decisions/0004-reconnect-on-by-default.md)); `--no-reconnect`, `--port-glob`, `--match-vid-pid` (`src/serial/port_discover.c`). |
 | Threaded reader | ✅ | `--threaded` SPSC ring reader (`src/loop/rx_thread.c`). |
@@ -39,11 +39,11 @@ absent or marked deferred below is not a working feature.
 | Replay | ✅ | `--replay <file>` / `--replay-speed <x>`. |
 | Logging | ✅ | `--log` with `text` / `json` (NDJSON) / `raw` formats + size rotation (`src/log/logio.c`, `log_json.c`). |
 | Scrollback & search | ✅ | Ring buffer + **case-sensitive substring** search (`strstr`, `src/tui/search.c:46` — *not* regex) + bookmarks (in-memory) — `src/log/scrollback`, `src/ext/bookmarks.c`. |
-| Pager | ✅ | `src/tui/pager.c`. |
+| Pager | 🟡 | `src/tui/pager.c` exists and is tested, but no key opens it (ZT-078). |
 | Settings menu | ✅ | `Ctrl+A o` — 4 pages (serial / screen / keyboard / logging). |
 | Clipboard | ✅ | In-app mouse selection, OSC 52, and native xcb clipboard (runtime `dlopen("libxcb.so.1")`) — `src/proto/clipboard.c`. |
 | Device SGR filter | ✅ | Bounded SGR-only filter, **on by default**: device colour renders, OSC/cursor/title still neutralized; `--no-sgr` (or settings `E`) = strict deny-all. `src/proto/sgr_passthrough.c` (`sgr_feed`) → [ADR-0009](../decisions/0009-device-rx-sgr-only-filter.md). |
-| KGDB passthrough | ✅ | `Ctrl+A G` raw passthrough. |
+| KGDB passthrough | ✅ | `Ctrl+A G` raw passthrough; `~.` at the start of a line ends it. |
 | Diff | ✅ | `--diff <a> <b>` (`src/ext/diff.c`). |
 | Embedding API | ✅ | 7 exported symbols, `build/zyterm_embed.a` — see [EMBEDDING.md](../reference/EMBEDDING.md). |
 
@@ -60,4 +60,4 @@ functionality and never re-advertised in the README. Latent bugs in the dead pat
 | Multi-pane | 📋 | **No code today** — the non-functional stub (`src/ext/multi.c`, file-static panes + a blocking read) was removed 2026-07. Real multi-pane is greenfield on the [ROADMAP](../plans/ROADMAP.md). |
 | In-memory history & bookmarks | ⏸ | History and bookmarks are in-memory only and lost on exit; no `~/.zyterm_history` / `~/.zyterm/bookmarks` file is written → [ADR-0006](../decisions/0006-in-memory-history-and-bookmarks.md). |
 
-_Last updated: 2026-09-06._
+_Last updated: 2026-12-31._
