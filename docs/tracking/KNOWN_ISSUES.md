@@ -45,8 +45,8 @@ HOW TO ADD A DEFECT
 
 Every source file was re-read. Regression tests: `tests/unit/test_regressions.c` and
 `tests/integration/test_reconnect_tcp.c`. The suite passes in release, under ASan+UBSan, and the
-threaded tests under TSan. Not run for this wave: clang, libFuzzer, clang-format, cppcheck, and real
-serial hardware (pseudo-terminals and local TCP were used).
+threaded tests under TSan; CI also ran the clang builds and libFuzzer. Not tested on real serial
+hardware (pseudo-terminals and local TCP were used).
 
 | ID | Sev | Area | Resolution |
 |----|-----|------|------------|

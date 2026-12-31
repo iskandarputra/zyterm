@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/iskandarputra/zyterm/actions/workflows/ci.yml/badge.svg)](https://github.com/iskandarputra/zyterm/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.5.0-green.svg)](https://github.com/iskandarputra/zyterm/releases)
+[![Version](https://img.shields.io/badge/version-1.6.0-green.svg)](https://github.com/iskandarputra/zyterm/releases)
 
 > A simple serial terminal for people who work with hardware every day.
 
@@ -42,7 +42,7 @@ What you get:
 Every cell below was checked against that tool's own manual page at the version
 named. The rows zyterm **loses** are listed first.
 
-|                                              | minicom 2.10 | picocom 3.1 | screen 4.09 | tio 3.9 | zyterm 1.5.0 |
+|                                              | minicom 2.10 | picocom 3.1 | screen 4.09 | tio 3.9 | zyterm 1.6.0 |
 | -------------------------------------------- | :----------: | :---------: | :---------: | :-----: | :----------: |
 | In your distro's repositories                |      ✓       |      ✓      |      ✓      |    ✓    |      —       |
 | Terminal emulation (ANSI / VT100)            |      ✓       |      —      |      ✓      |    —    |      —       |
