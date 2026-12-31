@@ -82,7 +82,7 @@ static int peer_receiver(int fd, const unsigned char *expected, size_t len, int 
         }
         if (f[0] != (blk & 0xFF)) return 20;
         if (f[1] != ((~blk) & 0xFF)) return 21;
-        uint32_t crc  = crc_compute(ZT_CRC_CCITT, f + 2, 128);
+        uint32_t crc  = crc16_xmodem(f + 2, 128);
         uint32_t want = ((uint32_t)f[130] << 8) | f[131];
         if (crc != want) return 22;
         if (rlen + 128 <= sizeof recv) {
@@ -115,7 +115,7 @@ static int peer_sender(int fd, const unsigned char *data, size_t len) {
         memset(block + 3, 0x1A, 128);
         size_t chunk = len - off < 128 ? len - off : 128;
         memcpy(block + 3, data + off, chunk);
-        uint32_t crc = crc_compute(ZT_CRC_CCITT, block + 3, 128);
+        uint32_t crc = crc16_xmodem(block + 3, 128);
         block[131]   = (unsigned char)((crc >> 8) & 0xFF);
         block[132]   = (unsigned char)(crc & 0xFF);
         if (write(fd, block, 133) != 133) return 2;
@@ -154,7 +154,7 @@ static int peer_sender_corrupt_first(int fd, const unsigned char *data, size_t l
     size_t chunk0 = len < 128 ? len : 128;
     memset(bad + 3, 0x1A, 128);
     memcpy(bad + 3, data, chunk0);
-    uint32_t crc0 = crc_compute(ZT_CRC_CCITT, bad + 3, 128);
+    uint32_t crc0 = crc16_xmodem(bad + 3, 128);
     bad[131]      = (unsigned char)((crc0 >> 8) & 0xFF);
     bad[132]      = (unsigned char)(crc0 & 0xFF);
     if (write(fd, bad, 133) != 133) return 2;
@@ -171,7 +171,7 @@ static int peer_sender_corrupt_first(int fd, const unsigned char *data, size_t l
         size_t chunk = len - off < 128 ? len - off : 128;
         memset(block + 3, 0x1A, 128);
         memcpy(block + 3, data + off, chunk);
-        uint32_t crc = crc_compute(ZT_CRC_CCITT, block + 3, 128);
+        uint32_t crc = crc16_xmodem(block + 3, 128);
         block[131]   = (unsigned char)((crc >> 8) & 0xFF);
         block[132]   = (unsigned char)(crc & 0xFF);
         if (write(fd, block, 133) != 133) return 4;

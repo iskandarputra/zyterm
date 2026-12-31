@@ -64,7 +64,7 @@ static int read_and_check(int fd, unsigned char *blk_inv_data_crc, size_t datale
         if (x < 0) return -1;
         blk_inv_data_crc[i] = (unsigned char)x;
     }
-    uint32_t crc = crc_compute(ZT_CRC_CCITT, blk_inv_data_crc + 2, datalen);
+    uint32_t crc = crc16_xmodem(blk_inv_data_crc + 2, datalen);
     uint32_t want =
         ((uint32_t)blk_inv_data_crc[2 + datalen] << 8) | blk_inv_data_crc[2 + datalen + 1];
     return crc == want ? 0 : -2;

@@ -196,7 +196,7 @@ isn't confused. Because the runtime already drives `c->serial.fd` through
 
 ## File transfer: XMODEM / YMODEM / ZMODEM
 
-zyterm ships file-transfer engines: a native XMODEM-CRC (128-byte blocks, CRC-16-CCITT,
+zyterm ships file-transfer engines: a native XMODEM-CRC (128-byte blocks, CRC-16/XMODEM,
 `src/proto/xmodem.c`), a native YMODEM, and ZMODEM via the system `lrzsz` tools (`sz`/`rz`
 are spawned and relayed over the serial fd, `src/proto/xmodem.c:376`).
 

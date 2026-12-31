@@ -97,9 +97,23 @@ work, and the main loop does everything else.
 
 - **The crash handler is async-signal-safe and one-shot.** `sig_crash` calls only `tcsetattr`,
   `write`, `raise`, `_exit` (plus `siglongjmp` on the embed path). `SA_RESETHAND` makes it fire
-  once, so the re-raise hits `SIG_DFL` and produces a core dump.
-  - `where`: `src/core/core.c:294-316` (handler), `:354-359` (`SA_RESETHAND` install for SEGV /
-    ABRT / BUS / FPE).
+  once, so the re-raise hits `SIG_DFL` and produces a core dump. `SA_NODEFER` is required with it:
+  without it the signal is blocked inside its own handler, `raise` only marks it pending, and
+  `_exit` turns the crash into an ordinary exit status.
+  - `where`: `sig_crash` / `install_signals` in `src/core/core.c`. Closed
+    [ZT-058](../tracking/KNOWN_ISSUES.md).
+
+- **Only the main thread receives asynchronous signals.** Every `pthread_create` is bracketed by
+  `zt_thread_sigmask_begin/end`, so SIGINT/SIGWINCH/… always interrupt the main `poll()`.
+  - `where`: `src/core/core.c`; callers `src/loop/rx_thread.c`, `src/proto/clipboard.c`. Closed
+    [ZT-057](../tracking/KNOWN_ISSUES.md).
+
+- **Between `fork` and `exec` a child makes only async-signal-safe calls.** The process can have
+  other threads, so `setenv`, `malloc` or stdio in the child can deadlock on a lock another thread
+  held. Build the environment before forking, and call `zt_child_reset_signals()` so the child does
+  not inherit our ignored SIGPIPE.
+  - `where`: `run_shell_action` in `src/ext/hooks.c`. Closed
+    [ZT-059](../tracking/KNOWN_ISSUES.md).
 
 - **Embed recovery via `siglongjmp` is restricted to SIGABRT and SIGFPE.** SIGSEGV / SIGBUS imply
   memory corruption; longjmping out and resuming host code is undefined behaviour and a near-certain
@@ -144,9 +158,25 @@ deadline or is non-blocking, and never depends on a remote peer or child coopera
     `Ctrl+A r`). Closed [ZT-005](../tracking/KNOWN_ISSUES.md).
 
 - **HUP paths drain like POLLIN paths.** A `POLLHUP` must read until empty before reconnecting, so
-  buffered RX is not lost across a disconnect.
-  - `where`: `src/loop/runtime.c` (the non-threaded `POLLHUP` path drains in a loop like POLLIN).
+  buffered RX is not lost across a disconnect. A short read is not "empty": a tty returns at most
+  4095 bytes per `read`.
+  - `where`: `serial_drain` in `src/loop/runtime.c`.
     Closed [ZT-027](../tracking/KNOWN_ISSUES.md).
+
+- **`read() == 0` means different things on a tty and a socket.** Our ttys use `VMIN=0`, so 0 is
+  "nothing right now"; on a socket it is the peer closing, and must drive reconnect. Never `break`
+  out of a read loop on 0 without checking `serial.is_socket`.
+  - `where`: `serial_drain` in `src/loop/runtime.c`, `drain_fd` in `src/loop/rx_thread.c`. Closed
+    [ZT-060](../tracking/issues/ZT-060-tcp-peer-close-spins.md).
+
+- **Every fd the loop serves is in the poll set.** Serving an fd only from the periodic tick adds up
+  to 500 ms of latency. A new service adds its fds in `services_poll_fds` and its work in
+  `services_tick`, which the reconnect loop also calls.
+  - `where`: `src/loop/runtime.c`. Closed [ZT-075](../tracking/KNOWN_ISSUES.md).
+
+- **Work per tick is bounded.** Serial input is limited to `RX_TICK_BYTES` per iteration and filter
+  output to 16 reads, so a fast source cannot starve stdin and repaints.
+  - `where`: `src/loop/runtime.c`, `filter_drain` in `src/ext/filter.c`.
 
 ---
 
@@ -160,38 +190,51 @@ Its correctness rests on a strict ownership split and the SPSC memory ordering. 
   reads `c` for the ring and wake pipe but mutates no main-thread state. This lets the main thread
   freely close/reopen `c->serial.fd` (autobaud, reconnect) without racing the worker's in-flight
   `read()`.
-  - `where`: `src/loop/rx_thread.c:14-24` (model), `:54` (`_Atomic int local_fd` "owned here"),
-    `:136-144` (`F_DUPFD_CLOEXEC` of the serial fd). The struct comment in `src/zt_ctx.h:165-168`
-    states the same: most fields are main-thread-only.
+  - `where`: the file comment and `rx_thread_start` in `src/loop/rx_thread.c`. The struct comment in
+    `src/zt_ctx.h` states the same: most fields are main-thread-only.
 
 - **Producer↔consumer hand-off uses release/acquire atomics, with relaxed only on the owner's own
   index.** The producer publishes `head` with `release` after filling the ring; the consumer reads
   `head` with `acquire` before copying. Neither side may downgrade the cross-thread store/load to
   relaxed.
-  - `where`: producer `src/loop/rx_thread.c:82-88` (load `tail` acquire, store `head` release;
-    own `head` relaxed); consumer `:212-223` (load `head` acquire, store `tail` release; own
-    `tail` relaxed).
+  - `where`: producer `ring_put`, consumer `rx_thread_drain` in `src/loop/rx_thread.c`.
 
-- **`r->running` and `r->local_fd` are the shutdown handshake.** Stop flips `running` (release),
-  then `atomic_exchange`s `local_fd` to `-1` and closes the old dup so any blocked `read()` returns
-  `EBADF` promptly; only then does it `pthread_join`. Reordering these races the worker.
-  - `where`: `src/loop/rx_thread.c:183-187`; worker exits cleanly on `EBADF` at `:97`.
+- **A wake-up is acknowledged before the final look at the ring.** The worker writes the wake pipe
+  only when `wake_pending` goes 0→1. The consumer, on finding the ring empty, empties the pipe,
+  clears `wake_pending`, and then loads `head` again. Checking first and clearing afterwards loses a
+  wake-up; returning without emptying the pipe makes `poll()` spin.
+  - `where`: `wake_main` / `rx_thread_drain` in `src/loop/rx_thread.c`. Closed
+    [ZT-052](../tracking/KNOWN_ISSUES.md).
+
+- **`r->running`, `r->local_fd` and `r->stop_fd` are the shutdown handshake.** Stop flips `running`
+  (release), exchanges `local_fd` to `-1`, signals the `stop_fd` eventfd that wakes the worker's
+  `poll()`, joins, and only then closes the dup. Closing it before the join races the worker's
+  `read()`.
+  - `where`: `join_worker` in `src/loop/rx_thread.c`.
+
+- **The worker reports a dead link and exits; it never reconnects.** It sets `link_down`, wakes main
+  and returns. Main delivers what is left in the ring, then drives reconnect.
+  - `where`: `rx_thread_main`; `rx_thread_link_down` checked in `src/loop/runtime.c`.
+
+- **Pausing delivers the ring before freeing it.** `rx_thread_pause()` joins the worker, passes the
+  remaining bytes through the RX pipeline, then frees, so no fd swap can lose received data.
+  - `where`: `rx_thread_pause` in `src/loop/rx_thread.c`.
 
 - **fd swaps are bracketed by pause/unpause, never by a bare `fd` reassignment.** Any code that
   changes `c->serial.fd` (autobaud, `reconnect_attempt`, manual reopen) must call
   `rx_thread_pause()` before and `rx_thread_unpause()` after, so the worker re-dups the new fd.
-  - `where`: `src/loop/rx_thread.c:247-258`. Pause is a no-op when stopped; unpause restarts only
+  - `where`: the end of `src/loop/rx_thread.c`. Pause is a no-op when stopped; unpause restarts only
     when the user actually asked for `--threaded`.
 
 - **`spsc_enabled` is user intent and is never cleared by stop.** It records that `--threaded` was
   requested. `rx_thread_stop()` must not clear it, or a paired suspend/resume around an fd swap
   would silently fail to restart the reader.
-  - `where`: `src/loop/rx_thread.c:200-202` (the explicit NOTE), `:257` (unpause gates on it).
+  - `where`: `src/loop/rx_thread.c` (the NOTE in `rx_thread_stop`; `rx_thread_unpause` gates on it).
 
 - **`spsc_impl` is the authoritative "thread is up" marker** — not `spsc_enabled`. Idempotent
   start/stop/is-running all key off `spsc_impl`, because the CLI parser may set `spsc_enabled`
   before the thread is created.
-  - `where`: `src/loop/rx_thread.c:117-120` (start), `:177` (stop), `:240` (is-running).
+  - `where`: `rx_thread_start` / `_stop` / `_is_running` in `src/loop/rx_thread.c`.
 
 ---
 
@@ -220,10 +263,11 @@ accumulator is fixed-size, so **every write into a decoder buffer is bounded** a
     Closed [ZT-022](../tracking/KNOWN_ISSUES.md).
 
 - **All per-decoder accumulator state lives in `zt_ctx.proto`, not file-static, so it can be
-  reset.** `framing_reset()` must clear `escape`, `cobs_pending`, `len16_lenb/have/need` on every
-  framing-mode change and on reconnect. The fields were deliberately moved out of `framing.c`
-  statics for exactly this reason.
-  - `where`: `src/zt_ctx.h:351-365` and the rationale comment at `:355-361`.
+  reset.** `framing_reset()` must clear `escape`, `cobs_pending`, `len16_lenb/have/need/skip` on
+  every framing-mode change and on reconnect; `rx_reset_decoders()` does that and also resets the
+  escape, UTF-8, telnet and EOL parsers when a new link opens. The fields were deliberately moved
+  out of `framing.c` statics for exactly this reason.
+  - `where`: the `proto` struct in `src/zt_ctx.h`; `rx_reset_decoders` in `src/loop/runtime.c`.
 
 - **OSC-8 rewrite removed (2026-07, ZT-019).** `osc8_rewrite`, the inert `Ctrl+A o` "OSC 8" toggle,
   and the `proto.hyperlinks` flag were deleted — the routine had zero call sites and the toggle read
@@ -247,7 +291,10 @@ operator explicitly opted into raw passthrough.
   modes: STRICT neutralizes *every* escape; SGR_FILTER (the default) passes only well-formed SGR and
   neutralizes the rest; RAW passes everything. In STRICT and SGR_FILTER, ESC and other C0/DEL
   controls are rewritten to inert `cat -v` caret notation (`^[`, `^G`, …) before they enter
-  `c->log.line`; `\t` and UTF-8 high bytes pass; `\r`/`\n` are handled separately.
+  `c->log.line`; `\t` passes; `\r`/`\n` are handled separately. A UTF-8 character is held until it
+  is complete and passes only if it is valid and not an encoded C1 control (`C2 80`–`C2 9F`); raw
+  C1 bytes, overlong forms and broken sequences are shown in `M-` notation
+  ([ZT-056](../tracking/issues/ZT-056-utf8-encoded-c1-bypass.md)).
   - `where`: `src/render/render.c` (`emit_inert_byte` + the `esc_mode` gate in `render_rx`'s byte
     loop). Closed [ZT-003](../tracking/issues/ZT-003-device-rx-escape-injection.md).
 
@@ -310,6 +357,11 @@ any local user under a loose umask. The bridge's auth model is recorded in
   - `where`: `session_path` / `session_peer_is_self` in `src/net/session.c`
     ([ZT-012](../tracking/KNOWN_ISSUES.md)); `metrics_start` / `metrics_peer_is_self` in
     `src/net/metrics.c` ([ZT-028](../tracking/KNOWN_ISSUES.md)).
+
+- **A socket path never destroys a file.** Before binding, only a stale *socket* may be unlinked,
+  and a path too long for `sun_path` is refused.
+  - `where`: `zt_unix_path_prepare` in `src/net/metrics.c`. Closed
+    [ZT-054](../tracking/issues/ZT-054-metrics-unlinks-any-file.md).
 
 - **Bridge writes to network fds are EAGAIN-aware and bounded, and dead peers are closed.** The
   loop's `zt_write_all` retries only `EINTR`, so the bridge uses its own `http_write_all`
@@ -417,4 +469,4 @@ pipeline. See [`ops/RELEASE.md`](../ops/RELEASE.md) and
 
 ---
 
-_Last updated: 2026-06-13._
+_Last updated: 2026-12-31._

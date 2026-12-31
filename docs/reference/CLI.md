@@ -57,13 +57,13 @@ Reconnect is on by default; see [ADR-0004](../decisions/0004-reconnect-on-by-def
 | --- | --- | --- | --- |
 | `-l`, `--log` | `<file>` | — | Append RX log with ms timestamps; opened `O_WRONLY\|O_CREAT\|O_APPEND` (`src/main.c:720`). `Ctrl+A l` toggles an auto-named `zyterm-YYYYMMDD-NNN.txt` at runtime. |
 | `--log-max-kb` | `<N>` | — | Rotate to `<file>.1` once the log exceeds N KB. `atol`, must be > 0 (`src/main.c:514`). |
-| `--log-format` | `<text\|json\|raw>` | `text` | Log encoding. `json` is NDJSON; `raw` is unframed bytes (`src/main.c:567`). |
+| `--log-format` | `<text\|json\|raw>` | `text` | Log encoding. `text` adds a timestamp per line; `json` is NDJSON records only; `raw` is the bytes exactly as received. |
 | `--tx-ts` | — | off | Also write TX to the log with a `-> ` prefix (`src/main.c:520`). |
-| `--mute-dbg` | — | off | Drop `<dbg>`-level lines from both log and scrollback (`src/main.c:613`). |
-| `--mute-inf` | — | off | Drop `<inf>`-level lines from both log and scrollback (`src/main.c:614`). |
+| `--mute-dbg` | — | off | Hide `<dbg>`-level lines from the live view and scrollback; log files and hooks still get them. |
+| `--mute-inf` | — | off | Hide `<inf>`-level lines from the live view and scrollback; log files and hooks still get them. |
 | `--dump` | `<sec>` | — | Headless capture for N seconds (`0` = forever); no interactive UI. Negative is clamped to 0 (`src/main.c:471`). See [modes](#exit--non-interactive-modes). |
 | `--replay` | `<file>` | — | Replay a capture through the UI; no device opened (`src/main.c:521`, `:686`). |
-| `--replay-speed` | `<x>` | `1.0` | Replay speed multiplier; `atof`, `0` means as-fast-as-possible, negatives clamped to 0 (`src/main.c:522`). |
+| `--replay-speed` | `<x>` | `1.0` | Replay speed multiplier; `1.0` plays about 10 kB/s; `0` means as-fast-as-possible, negatives clamped to 0 (`src/main.c:522`). |
 | `--rec` | `<file>` | — | Record the session as an asciinema cast v2 file; play back with `asciinema play <file>` (`src/main.c:649`). |
 
 See the [logging-and-capture guide](../guide/logging-and-capture.md) for workflows.
@@ -108,7 +108,7 @@ See [design/FRAMING_AND_CRC](../design/FRAMING_AND_CRC.md) for the decoder inter
 
 | Flag | Argument | Default | Behaviour |
 | --- | --- | --- | --- |
-| `--detach` | `<name>` | — | Expose the live session on an `AF_UNIX` socket so another zyterm can attach (`src/main.c:592`, `:750`). |
+| `--detach` | `<name>` | — | Expose the live session on an `AF_UNIX` socket so another zyterm can attach. Attached clients see device output and can type; the socket is removed on exit. |
 | `--attach` | `<name>` | — | Attach to a detached session as a read-write tty; **exits when the session ends** without opening a device (`src/main.c:596`). |
 | `--filter` | `<cmd>` | — | Pipe RX through `sh -c <cmd>` before display, e.g. `--filter 'grep -v noise'` (`src/main.c:578`, `:749`). |
 | `--diff` | `<a> <b>` | — | Diff two capture files and exit; consumes the next positional arg as `<b>` (`src/main.c:619`). See [modes](#exit--non-interactive-modes). |
@@ -149,7 +149,7 @@ Line-ending `<mode>` for `--map-out` / `--map-in`: `none \| cr \| lf \| crlf \| 
 
 | Flag | Argument | Default | Behaviour |
 | --- | --- | --- | --- |
-| `--profile` | `<name>` | — | Load `~/.config/zyterm/<name>.conf` at startup, then watch it for edits (Linux inotify) and hot-reload (`src/main.c:601`, `:753`). |
+| `--profile` | `<name>` | — | Load `~/.config/zyterm/<name>.conf` at startup (its `device` is used when no device is given), then watch it for edits (Linux inotify) and hot-reload (`src/main.c:601`, `:753`). |
 | `--profile-save` | `<name>` | — | Snapshot the current CLI-supplied settings to that profile and **exit** before opening the device (`src/main.c:605`, `:673`). See [modes](#exit--non-interactive-modes). |
 
 Profiles are persisted at `~/.config/zyterm/<name>.conf` — not `~/.zyterm/profiles`. Background:

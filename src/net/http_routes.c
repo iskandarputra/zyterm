@@ -48,50 +48,15 @@ static void send_preflight(zt_ctx *c, int fd) {
 
 /** Escape a C string for JSON output into @p out (up to @p cap-1 bytes). */
 static void json_escape(const char *src, char *out, size_t cap) {
-    size_t o = 0;
-    if (!src) {
-        if (cap) out[0] = '\0';
-        return;
-    }
-    for (const unsigned char *p = (const unsigned char *)src; *p && o + 8 < cap; p++) {
-        switch (*p) {
-        case '"':
-            out[o++] = '\\';
-            out[o++] = '"';
-            break;
-        case '\\':
-            out[o++] = '\\';
-            out[o++] = '\\';
-            break;
-        case '\n':
-            out[o++] = '\\';
-            out[o++] = 'n';
-            break;
-        case '\r':
-            out[o++] = '\\';
-            out[o++] = 'r';
-            break;
-        case '\t':
-            out[o++] = '\\';
-            out[o++] = 't';
-            break;
-        default:
-            if (*p < 0x20)
-                o += (size_t)snprintf(out + o, cap - o, "\\u%04x", *p);
-            else
-                out[o++] = (char)*p;
-            break;
-        }
-    }
-    if (o < cap)
-        out[o] = '\0';
-    else
-        out[cap - 1] = '\0';
+    /* 6 output bytes per input byte at worst; longer input is cut to fit. */
+    size_t n = strlen(src), max = (cap - 1) / 6;
+    if (n > max) n = max;
+    out[zt_json_escape((const unsigned char *)src, n, out)] = '\0';
 }
 
 /** Build the JSON payload for GET /api/state. */
 static void build_state_json(const zt_ctx *c, char *out, size_t cap) {
-    char dev[256];
+    char dev[256 * 6 + 1];
     json_escape(c->serial.device ? c->serial.device : "", dev, sizeof dev);
     snprintf(out, cap,
              "{"
@@ -368,7 +333,7 @@ void classify_request(zt_ctx *c, int i) {
         return;
     }
     if (is_get && (strcmp(path, "/api/state") == 0 || strcmp(path, "/api/info") == 0)) {
-        char json[1024];
+        char json[2560];
         build_state_json(c, json, sizeof json);
         send_json(c, cfd, json);
         hc_close(i);

@@ -15,6 +15,7 @@
 
 #include "zt_ctx.h"
 
+#include <signal.h>
 #include <stdarg.h>
 #include <stddef.h>
 #include <sys/types.h>
@@ -46,6 +47,15 @@ int zt_write_all(int fd, const void *buf, size_t n);
 
 /** Convenience for `zt_write_all(fd, s, strlen(s))`. */
 int zt_write_cstr(int fd, const char *s);
+
+/** Bracket pthread_create() so the worker never receives SIGINT/SIGWINCH/…;
+ *  those must interrupt the main thread's poll() (INVARIANTS §2). */
+void zt_thread_sigmask_begin(sigset_t *saved);
+void zt_thread_sigmask_end(const sigset_t *saved);
+
+/** Post-fork, pre-exec: restore default SIGPIPE and an empty signal mask.
+ *  Async-signal-safe. */
+void zt_child_reset_signals(void);
 
 /** Append bytes to the shared stdout output buffer. */
 void ob_write(const void *p, size_t n);
@@ -84,7 +94,9 @@ int visible_len(const char *s);
 
 /* ── core/crc.c ────────────────────────────────────────────────────────── */
 
-uint32_t    crc_compute(zt_crc_mode m, const unsigned char *buf, size_t n);
+uint32_t crc_compute(zt_crc_mode m, const unsigned char *buf, size_t n);
+/** CRC-16/XMODEM (poly 0x1021, init 0) — the X/Y/ZMODEM block check. */
+uint16_t    crc16_xmodem(const unsigned char *buf, size_t n);
 size_t      crc_size(zt_crc_mode m);
 const char *crc_name(zt_crc_mode m);
 

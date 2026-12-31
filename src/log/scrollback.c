@@ -36,6 +36,27 @@
 
 /* ------------------------------ scrollback storage ----------------------- */
 
+/* Everything that points into the ring counts lines back from the newest one,
+ * so each push moves every target one line further away. Without this shift the
+ * scrolled-back view, the mouse selection, the search position and bookmarks
+ * all slid onto newer text while the device kept talking — a copy made during
+ * live RX picked up the wrong lines (ZT-066). A live view (offset 0) stays
+ * pinned to the tail. */
+static void shift_anchors(zt_ctx *c) {
+    if (c->tui.sb_offset > 0) {
+        int vis    = c->tui.rows > 3 ? c->tui.rows - 2 : 1;
+        int maxoff = c->log.sb_count - vis;
+        if (c->tui.sb_offset < maxoff) c->tui.sb_offset++;
+    }
+    if (c->tui.sel_active || c->tui.sel_dragging) {
+        c->tui.sel_anchor_line++;
+        c->tui.sel_end_line++;
+    }
+    if (c->tui.search_line > 0) c->tui.search_line++;
+    for (int i = 0; i < c->log.bookmark_count; i++)
+        if (c->log.bookmarks[i] < ZT_SCROLLBACK_CAP) c->log.bookmarks[i]++;
+}
+
 void scrollback_push(zt_ctx *c) {
     if (!c->log.sb_lines || !c->log.line_len) return;
     size_t need = c->log.line_len + 1;
@@ -66,6 +87,7 @@ void scrollback_push(zt_ctx *c) {
         c->log.sb_head = (c->log.sb_head + 1) % ZT_SCROLLBACK_CAP;
     else
         c->log.sb_count++;
+    shift_anchors(c);
 }
 
 void scrollback_free(zt_ctx *c) {

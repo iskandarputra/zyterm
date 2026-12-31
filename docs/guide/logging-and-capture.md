@@ -81,9 +81,9 @@ logged at all unless `--tx-ts` is set, so an ordinary `--log` file is RX-only.
 `--ts` (or `Ctrl+A t`) is a separate, display-only toggle: it shows timestamps in
 the on-screen HUD. It doesn't change what the log file contains.
 
-You can also reduce log noise at the source: `--mute-dbg` and `--mute-inf` drop
-`<dbg>` and `<inf>` level lines from both the log and scrollback (toggle live
-with `Ctrl+A D` / `Ctrl+A I`).
+To reduce noise on screen, `--mute-dbg` and `--mute-inf` hide `<dbg>` and `<inf>`
+level lines from the live view and scrollback (toggle live with `Ctrl+A D` /
+`Ctrl+A I`). The log file still records every line.
 
 ## Headless capture with `--dump`
 

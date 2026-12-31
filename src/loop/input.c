@@ -114,6 +114,7 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         c->log.line_len = 0;
         c->log.hex_col  = 0;
         apply_layout(c);
+        c->tui.sb_redraw = false; /* clear means clear: don't repaint history */
         return;
     case 'b':
     case 'B':
@@ -175,33 +176,31 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
             c->log.fd = -1;
             set_flash(c, "logging stopped");
         } else {
-            static char log_name_buf[PATH_MAX_LEN];
-            time_t      nw = time(NULL);
-            struct tm   tm;
+            time_t    nw = time(NULL);
+            struct tm tm;
             localtime_r(&nw, &tm);
-            int found = 0;
-            for (int i = 1; i < 1000; i++) {
-                snprintf(log_name_buf, sizeof log_name_buf, "zyterm-%04d%02d%02d-%03d.txt",
-                         tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, i);
-                if (access(log_name_buf, F_OK) != 0) {
-                    found = 1;
-                    break;
-                }
+            char name[64];
+            int  fd = -1;
+            /* O_EXCL picks the free name and creates it in one step. */
+            for (int i = 1; i < 1000 && fd < 0; i++) {
+                snprintf(name, sizeof name, "zyterm-%04d%02d%02d-%03d.txt", tm.tm_year + 1900,
+                         tm.tm_mon + 1, tm.tm_mday, i);
+                fd = open(name, O_WRONLY | O_CREAT | O_EXCL | O_APPEND | O_CLOEXEC, 0644);
+                if (fd < 0 && errno != EEXIST) break;
             }
-            if (!found) {
-                set_flash(c, "log: ran out of names for today");
+            if (fd < 0) {
+                if (errno == EEXIST)
+                    set_flash(c, "log: ran out of names for today");
+                else
+                    set_flash(c, "log open failed: %s", strerror(errno));
                 break;
             }
-            int fd = open(log_name_buf, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
-            if (fd < 0) {
-                set_flash(c, "log open failed: %s", strerror(errno));
-            } else {
-                c->log.fd         = fd;
-                c->log.bytes      = 0;
-                c->log.line_start = true;
-                c->log.path       = log_name_buf;
-                set_flash(c, "logging \xe2\x86\x92 %s", log_name_buf);
-            }
+            snprintf(c->log.path_buf, sizeof c->log.path_buf, "%s", name);
+            c->log.path       = c->log.path_buf;
+            c->log.fd         = fd;
+            c->log.bytes      = 0;
+            c->log.line_start = true;
+            set_flash(c, "logging \xe2\x86\x92 %s", name);
         }
         break;
     }
@@ -279,6 +278,7 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         c->tui.search_buf[0]  = 0;
         c->tui.search_hits    = 0;
         c->tui.search_current = 0;
+        c->tui.search_line    = 0;
         draw_search_bar(c);
         return;
     case 'k':
@@ -310,7 +310,15 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
     case '+': /* '+' adds a bookmark (lowercase 'b' is break) */
         bookmark_add(c, c->tui.sb_offset, NULL);
         break;
-    case '[': bookmark_list_draw(c); return;
+    case '[':
+        if (c->log.bookmark_count == 0) {
+            set_flash(c, "no bookmarks (Ctrl+A + adds one)");
+            break;
+        }
+        c->tui.bookmark_mode = true;
+        c->tui.bookmark_num  = 0;
+        bookmark_list_draw(c);
+        return;
     case 'Y':
         /* Yank to clipboard. Prefer the active mouse selection (so the
          * keyboard works as a backup when the user’s host terminal
@@ -370,6 +378,16 @@ static void settings_page_right(zt_ctx *c) {
     draw_settings_page(c);
 }
 
+/* Push the character format to the open port, so the menu changes the line and
+ * not just the displayed settings. */
+static void settings_apply_format(zt_ctx *c) {
+    if (c->serial.fd < 0 || c->serial.is_socket) return;
+    if (apply_char_format(c->serial.fd, c->serial.data_bits, c->serial.parity,
+                          c->serial.stop_bits) != 0)
+        set_flash(c, "device rejected %d%c%d: %s", c->serial.data_bits, c->serial.parity,
+                  c->serial.stop_bits, strerror(errno));
+}
+
 /* Per-page key handlers. Return true if the key was consumed. */
 static bool settings_handle_serial(zt_ctx *c, unsigned char k) {
     switch (k) {
@@ -395,20 +413,28 @@ static bool settings_handle_serial(zt_ctx *c, unsigned char k) {
                               : c->serial.data_bits == 7 ? 6
                               : c->serial.data_bits == 6 ? 5
                                                          : 8;
+        settings_apply_format(c);
         return true;
     case 'd':
     case 'D':
         c->serial.parity = c->serial.parity == 'n' ? 'e' : c->serial.parity == 'e' ? 'o' : 'n';
+        settings_apply_format(c);
         return true;
     case 'e':
-    case 'E': c->serial.stop_bits = c->serial.stop_bits == 1 ? 2 : 1; return true;
+    case 'E':
+        c->serial.stop_bits = c->serial.stop_bits == 1 ? 2 : 1;
+        settings_apply_format(c);
+        return true;
     case 'f':
     case 'F':
         c->serial.flow = (c->serial.flow + 1) % 3;
         if (c->serial.fd >= 0) apply_flow(c->serial.fd, c->serial.flow);
         return true;
     case 'g':
-    case 'G': c->proto.mode = (c->proto.mode + 1) % ZT_FRAME__COUNT; return true;
+    case 'G':
+        c->proto.mode = (c->proto.mode + 1) % ZT_FRAME__COUNT;
+        framing_reset(c);
+        return true;
     case 'h':
     case 'H': c->proto.crc_mode = (c->proto.crc_mode + 1) % ZT_CRC__COUNT; return true;
     default: return false;
@@ -532,6 +558,18 @@ void handle_settings_key(zt_ctx *c, const unsigned char *buf, size_t n) {
     /* Unknown key — ignore (stay in settings) */
 }
 
+/* One decimal field of an SGR mouse report, plus the ';' after it. Clamped: the
+ * digits come from the terminal and must not overflow an int. */
+static int mouse_num(const unsigned char *buf, int n, int *pos) {
+    int v = 0;
+    while (*pos < n && buf[*pos] >= '0' && buf[*pos] <= '9') {
+        if (v < 100000) v = v * 10 + (buf[*pos] - '0');
+        (*pos)++;
+    }
+    if (*pos < n && buf[*pos] == ';') (*pos)++;
+    return v;
+}
+
 void handle_escape_seq(zt_ctx *c, const unsigned char *buf, size_t n) {
     /* F1..F12 macro lookup takes precedence. If the chunk is the
      * F-key prefix followed by additional bytes (a fast typist or a
@@ -598,14 +636,9 @@ void handle_escape_seq(zt_ctx *c, const unsigned char *buf, size_t n) {
         unsigned btn = 0;
         int      x = 0, y = 0;
         int      pos = 3;
-        while (pos < (int)n && buf[pos] >= '0' && buf[pos] <= '9')
-            btn = btn * 10 + (buf[pos++] - '0');
-        if (pos < (int)n && buf[pos] == ';') pos++;
-        while (pos < (int)n && buf[pos] >= '0' && buf[pos] <= '9')
-            x = x * 10 + (buf[pos++] - '0');
-        if (pos < (int)n && buf[pos] == ';') pos++;
-        while (pos < (int)n && buf[pos] >= '0' && buf[pos] <= '9')
-            y = y * 10 + (buf[pos++] - '0');
+        btn          = (unsigned)mouse_num(buf, (int)n, &pos);
+        x            = mouse_num(buf, (int)n, &pos);
+        y            = mouse_num(buf, (int)n, &pos);
         while (pos < (int)n && buf[pos] != 'M' && buf[pos] != 'm')
             pos++;
         if (pos >= (int)n) return;
@@ -811,8 +844,93 @@ void delete_before_cursor(zt_ctx *c) {
     }
 }
 
-void handle_stdin_chunk(zt_ctx *c, const unsigned char *buf, size_t n) {
-    c->proto.tab_echo = false; /* stop echo capture on any user input */
+/* Length of the key at the start of @p buf: 1 for an ordinary byte, the whole
+ * escape sequence for a function key, arrow or mouse report. Returns 0 when the
+ * chunk ends inside a sequence, so the caller can wait for the rest. A lone ESC
+ * is the Esc key. */
+static size_t key_len(const unsigned char *buf, size_t n) {
+    if (buf[0] != 0x1B || n == 1 || buf[1] == 0x1B) return 1;
+    if (buf[1] == 'O') return n >= 3 ? 3 : 2; /* SS3: F1-F4, keypad */
+    if (buf[1] != '[') return 2;              /* Alt+key */
+    if (n == 2) return 2;                     /* Alt+[ */
+    if (buf[2] == 'M') return n >= 6 ? 6 : 0; /* X10 mouse: three raw bytes */
+    if (buf[2] == '[') return n >= 4 ? 4 : 3; /* Linux console F1-F5 */
+    for (size_t i = 2; i < n; i++) {
+        if (buf[i] >= 0x40 && buf[i] <= 0x7E) return i + 1; /* final byte */
+        if (buf[i] < 0x20 || buf[i] > 0x3F) return i;       /* not a CSI after all */
+    }
+    return n < sizeof(((zt_ctx *)0)->tui.key_pend) ? 0 : n;
+}
+
+static void search_run(zt_ctx *c) {
+    c->tui.search_mode                   = false;
+    c->tui.search_buf[c->tui.search_len] = 0;
+    c->tui.search_current                = 0;
+    c->tui.search_line                   = 0;
+    if (c->tui.search_len > 0) {
+        if (search_scrollback(c, +1)) {
+            c->tui.search_current = 1;
+            set_flash(c, "match #1 for \"%s\"", c->tui.search_buf);
+        } else
+            set_flash(c, "no match for \"%s\"", c->tui.search_buf);
+    }
+    apply_layout(c); /* schedules the scrollback repaint */
+}
+
+static void rename_run(zt_ctx *c) {
+    c->tui.rename_mode                   = false;
+    c->tui.rename_buf[c->tui.rename_len] = 0;
+    if (c->tui.rename_len > 0 && c->log.path) {
+        const char *to = c->tui.rename_buf;
+        /* Never replace an existing file: this is a one-key action on a name the
+         * user just typed. Filesystems without RENAME_NOREPLACE get a check. */
+        int rc = renameat2(AT_FDCWD, c->log.path, AT_FDCWD, to, RENAME_NOREPLACE);
+        if (rc != 0 && (errno == EINVAL || errno == ENOSYS)) {
+            if (access(to, F_OK) == 0) {
+                errno = EEXIST;
+            } else
+                rc = rename(c->log.path, to);
+        }
+        if (rc == 0) {
+            /* After the rename: path may point at path_buf itself. */
+            snprintf(c->log.path_buf, sizeof c->log.path_buf, "%s", to);
+            c->log.path = c->log.path_buf;
+            set_flash(c, "log renamed \xe2\x86\x92 %s", c->log.path);
+        } else
+            set_flash(c, "rename failed: %s", strerror(errno));
+    }
+    apply_layout(c);
+}
+
+/* Bookmark list (Ctrl+A [): type a number, then Enter jumps, Ctrl+D deletes. */
+static void bookmark_key(zt_ctx *c, unsigned char k) {
+    int idx = c->tui.bookmark_num - 1;
+    if (k >= '0' && k <= '9') {
+        int v = c->tui.bookmark_num * 10 + (k - '0');
+        if (v > c->log.bookmark_count) v = k - '0'; /* start over with this digit */
+        c->tui.bookmark_num = v <= c->log.bookmark_count ? v : 0;
+    } else if (k == 0x7F || k == 0x08) {
+        c->tui.bookmark_num /= 10;
+    } else if (k == 0x04) {
+        bookmark_remove(c, idx); /* ignores an out-of-range index */
+        c->tui.bookmark_num = 0;
+    } else if (k == 0x1B || k == 'q' || k == '\r' || k == '\n') {
+        c->tui.bookmark_mode = false;
+        if (k == '\r' || k == '\n') (void)bookmark_goto(c, idx);
+    }
+    if (c->log.bookmark_count == 0) c->tui.bookmark_mode = false;
+    c->tui.popup_active = false;
+    apply_layout(c); /* erase the old dialog; it may have been taller */
+    if (c->tui.bookmark_mode) bookmark_list_draw(c);
+}
+
+static bool is_mouse(const unsigned char *key, size_t n) {
+    return n >= 6 && key[0] == 0x1B && key[1] == '[' && (key[2] == '<' || key[2] == 'M');
+}
+
+/* Handle exactly one key: one byte, or one escape sequence. */
+static void handle_key(zt_ctx *c, const unsigned char *buf, size_t n) {
+    unsigned char k = buf[0];
 
     /* Transient overlay (Ctrl+A k / ? keybind help) is dismissed by
      * ANY next key, including Esc. The key is consumed so the user
@@ -837,220 +955,229 @@ void handle_stdin_chunk(zt_ctx *c, const unsigned char *buf, size_t n) {
      * to fuzzy_handle(), so typing/Enter/Esc did nothing and the overlay was
      * stuck. Route here; on commit/cancel repaint the base UI + input bar. */
     if (c->tui.fuzzy_mode) {
-        for (size_t i = 0; i < n; i++)
-            fuzzy_handle(c, buf[i]);
+        if (n > 1) return; /* arrows, mouse: not part of the query */
+        fuzzy_handle(c, k);
         if (c->tui.fuzzy_mode) {
             fuzzy_draw(c);
         } else {
+            c->tui.popup_active = false;
             apply_layout(c);
             c->tui.ui_dirty = true;
         }
         return;
     }
 
-    /* Rename-log keystrokes: route to the rename bar. */
-    if (c->tui.rename_mode) {
-        for (size_t i = 0; i < n; i++) {
-            unsigned char k = buf[i];
-            if (k == 0x1B) { /* Esc — cancel */
-                c->tui.rename_mode = false;
-                c->tui.rename_len  = 0;
-                apply_layout(c);
-                return;
-            }
-            if (k == '\r' || k == '\n') { /* commit rename */
-                c->tui.rename_buf[c->tui.rename_len] = 0;
-                if (c->tui.rename_len == 0 || !c->log.path) {
-                    c->tui.rename_mode = false;
-                    apply_layout(c);
-                    return;
-                }
-                /* Use a persistent buffer so c->log.path stays valid. */
-                static char renamed[PATH_MAX_LEN];
-                snprintf(renamed, sizeof renamed, "%s", c->tui.rename_buf);
-                if (rename(c->log.path, renamed) == 0) {
-                    c->log.path = renamed;
-                    set_flash(c, "log renamed \xe2\x86\x92 %s", renamed);
-                } else {
-                    set_flash(c, "rename failed: %s", strerror(errno));
-                }
-                c->tui.rename_mode = false;
-                c->tui.ui_dirty    = true;
-                apply_layout(c);
-                return;
-            }
-            if (k == 0x7F || k == 0x08) {
-                if (c->tui.rename_len) c->tui.rename_buf[--c->tui.rename_len] = 0;
-            } else if (k >= 0x20 && k < 0x7F && c->tui.rename_len + 1 < PATH_MAX_LEN) {
-                c->tui.rename_buf[c->tui.rename_len++] = (char)k;
-            }
-        }
-        draw_rename_bar(c);
+    if (c->tui.bookmark_mode) {
+        if (n == 1) bookmark_key(c, k);
         return;
     }
 
-    /* Search-mode keystrokes: route to search bar, not input/command. */
-    if (c->tui.search_mode) {
-        for (size_t i = 0; i < n; i++) {
-            unsigned char k = buf[i];
-            if (k == 0x1B) { /* Esc — cancel */
-                c->tui.search_mode = false;
-                c->tui.search_len  = 0;
-                apply_layout(c);
-                return;
-            }
-            if (k == '\r' || k == '\n') { /* run search */
-                c->tui.search_buf[c->tui.search_len] = 0;
-                if (c->tui.search_len == 0) {
-                    c->tui.search_mode = false;
-                    apply_layout(c);
-                    return;
-                }
-                c->tui.search_current = 0;
-                if (search_scrollback(c, +1)) {
-                    c->tui.search_current = 1;
-                    redraw_scrollback(c);
-                    set_flash(c, "match #%d for \"%s\"", c->tui.search_current,
-                              c->tui.search_buf);
-                } else {
-                    set_flash(c, "no match for \"%s\"", c->tui.search_buf);
-                }
-                c->tui.search_mode = false;
-                c->tui.ui_dirty    = true;
-                apply_layout(c);
-                return;
-            }
-            if (k == 0x7F || k == 0x08) {
-                if (c->tui.search_len) c->tui.search_buf[--c->tui.search_len] = 0;
-            } else if (k >= 0x20 && k < 0x7F && c->tui.search_len + 1 < ZT_SEARCH_CAP) {
-                c->tui.search_buf[c->tui.search_len++] = (char)k;
-            }
+    /* Rename-log and search prompts: a one-line editor on the input bar. */
+    if (c->tui.rename_mode) {
+        if (n > 1) return;
+        if (k == 0x1B) { /* Esc — cancel */
+            c->tui.rename_mode = false;
+            c->tui.rename_len  = 0;
+            apply_layout(c);
+            return;
         }
+        if (k == '\r' || k == '\n') {
+            rename_run(c);
+            return;
+        }
+        if (k == 0x7F || k == 0x08) {
+            if (c->tui.rename_len) c->tui.rename_buf[--c->tui.rename_len] = 0;
+        } else if (k >= 0x20 && k < 0x7F && c->tui.rename_len + 1 < PATH_MAX_LEN)
+            c->tui.rename_buf[c->tui.rename_len++] = (char)k;
+        draw_rename_bar(c);
+        return;
+    }
+    if (c->tui.search_mode) {
+        if (n > 1) return;
+        if (k == 0x1B) { /* Esc — cancel */
+            c->tui.search_mode = false;
+            c->tui.search_len  = 0;
+            apply_layout(c);
+            return;
+        }
+        if (k == '\r' || k == '\n') {
+            search_run(c);
+            return;
+        }
+        if (k == 0x7F || k == 0x08) {
+            if (c->tui.search_len) c->tui.search_buf[--c->tui.search_len] = 0;
+        } else if (k >= 0x20 && k < 0x7F && c->tui.search_len + 1 < ZT_SEARCH_CAP)
+            c->tui.search_buf[c->tui.search_len++] = (char)k;
         draw_search_bar(c);
         return;
     }
 
-    if (n > 1 && buf[0] == 0x1B) {
-        handle_escape_seq(c, buf, n);
+    /* KGDB passthrough: keys go to the device as typed, "~." at the start of a
+     * line ends it (ZT-069). Ctrl+A and the mouse stay with zyterm, so the menu
+     * and scrolling still work. */
+    if (c->proto.passthrough && !c->tui.command_mode && k != 0x01 && !is_mouse(buf, n)) {
+        leave_scroll(c);
+        (void)passthrough_handle(c, buf, n);
         return;
     }
 
-    for (size_t i = 0; i < n; i++) {
-        unsigned char k = buf[i];
-        if (c->tui.command_mode) {
-            handle_cmd_key(c, k);
-            continue;
-        }
+    if (n > 1) {
+        handle_escape_seq(c, buf, n);
+        return;
+    }
+    if (c->tui.command_mode) {
+        handle_cmd_key(c, k);
+        return;
+    }
 
-        /* In scroll mode with an active search query, n/N cycle hits. */
-        if (c->tui.sb_offset > 0 && c->tui.search_len > 0 && (k == 'n' || k == 'N')) {
-            int dir = (k == 'n') ? +1 : -1;
-            if (search_scrollback(c, dir)) {
-                redraw_scrollback(c);
-                c->tui.search_current += dir;
-                if (c->tui.search_current < 1) c->tui.search_current = 1;
-                set_flash(c, "match #%d for \"%s\"", c->tui.search_current, c->tui.search_buf);
-            } else {
-                set_flash(c, "no more matches");
+    /* In scroll mode with an active search query, n/N cycle hits. */
+    if (c->tui.sb_offset > 0 && c->tui.search_len > 0 && (k == 'n' || k == 'N')) {
+        int dir = (k == 'n') ? +1 : -1;
+        if (search_scrollback(c, dir)) {
+            redraw_scrollback(c);
+            c->tui.search_current += dir;
+            if (c->tui.search_current < 1) c->tui.search_current = 1;
+            set_flash(c, "match #%d for \"%s\"", c->tui.search_current, c->tui.search_buf);
+        } else {
+            set_flash(c, "no more matches");
+        }
+        c->tui.ui_dirty = true;
+        return;
+    }
+
+    /* exit scroll mode on any typing */
+    leave_scroll(c);
+
+    if (k == 0x01) {
+        c->tui.command_mode = true;
+        /* During the disconnect popup the only meaningful next-keys
+         * are q/x and r — skip drawing the full command help over
+         * the reconnect dialog. handle_cmd_key still gates the
+         * action set behind c->tui.disconnected. */
+        if (!c->tui.disconnected) draw_cmd_popup(c);
+        return;
+    }
+    if (k == 0x1B) {
+        c->tui.input_len = 0;
+        c->tui.sent_len  = 0;
+        c->tui.cursor    = 0;
+        draw_input(c);
+        return;
+    }
+    if (k == '\r' || k == '\n') {
+        if (c->tui.input_len > 0) history_push(c, c->tui.input_buf, c->tui.input_len);
+        c->tui.hist_view = 0;
+        flush_unsent(c);
+        unsigned char nl = '\r';
+        trickle_send(c, &nl, 1);
+        c->tui.input_len = 0;
+        c->tui.sent_len  = 0;
+        c->tui.cursor    = 0;
+        draw_input(c);
+        return;
+    }
+    if (k == '\t') {
+        size_t unsent = c->tui.input_len - c->tui.sent_len;
+        flush_unsent(c);
+        unsigned char tab = '\t';
+        direct_send(c, &tab, 1);
+        /* capture echo: skip N chars (echo of what we just flushed),
+         * then append completion suffix to buffer */
+        c->proto.tab_echo = true;
+        c->proto.tab_skip = unsent;
+        draw_input(c);
+        return;
+    }
+    if (k == 0x7F || k == 0x08) {
+        delete_before_cursor(c);
+        draw_input(c);
+        return;
+    }
+    if (k == 0x15) {
+        if (c->tui.sent_len == 0) {
+            c->tui.input_len = 0;
+            c->tui.cursor    = 0;
+        } else {
+            for (size_t j = 0; j < c->tui.sent_len; j++) {
+                unsigned char bs = 0x7F;
+                direct_send(c, &bs, 1);
             }
-            c->tui.ui_dirty = true;
-            continue;
-        }
-
-        /* exit scroll mode on any typing */
-        leave_scroll(c);
-
-        if (k == 0x01) {
-            c->tui.command_mode = true;
-            /* During the disconnect popup the only meaningful next-keys
-             * are q/x and r — skip drawing the full command help over
-             * the reconnect dialog. handle_cmd_key still gates the
-             * action set behind c->tui.disconnected. */
-            if (!c->tui.disconnected) draw_cmd_popup(c);
-            continue;
-        }
-        if (k == 0x1B) {
             c->tui.input_len = 0;
             c->tui.sent_len  = 0;
             c->tui.cursor    = 0;
-            draw_input(c);
-            continue;
-        }
-        if (k == '\r' || k == '\n') {
-            if (c->tui.input_len > 0) history_push(c, c->tui.input_buf, c->tui.input_len);
-            c->tui.hist_view = 0;
-            flush_unsent(c);
-            unsigned char nl = '\r';
-            trickle_send(c, &nl, 1);
-            c->tui.input_len = 0;
-            c->tui.sent_len  = 0;
-            c->tui.cursor    = 0;
-            draw_input(c);
-            continue;
-        }
-        if (k == '\t') {
-            size_t unsent = c->tui.input_len - c->tui.sent_len;
-            flush_unsent(c);
-            unsigned char tab = '\t';
-            direct_send(c, &tab, 1);
-            /* capture echo: skip N chars (echo of what we just flushed),
-             * then append completion suffix to buffer */
-            c->proto.tab_echo = true;
-            c->proto.tab_skip = unsent;
-            draw_input(c);
-            continue;
-        }
-        if (k == 0x7F || k == 0x08) {
-            delete_before_cursor(c);
-            draw_input(c);
-            continue;
-        }
-        if (k == 0x15) {
-            if (c->tui.sent_len == 0) {
-                c->tui.input_len = 0;
-                c->tui.cursor    = 0;
-            } else {
-                for (size_t j = 0; j < c->tui.sent_len; j++) {
-                    unsigned char bs = 0x7F;
-                    direct_send(c, &bs, 1);
-                }
-                c->tui.input_len = 0;
-                c->tui.sent_len  = 0;
-                c->tui.cursor    = 0;
-            }
-            draw_input(c);
-            continue;
-        }
-        if (k == 0x17) {
-            while (c->tui.cursor > 0 &&
-                   isspace(c->tui.input_buf[c->tui.sent_len + c->tui.cursor - 1]))
-                delete_before_cursor(c);
-            while (c->tui.cursor > 0 &&
-                   !isspace(c->tui.input_buf[c->tui.sent_len + c->tui.cursor - 1]))
-                delete_before_cursor(c);
-            draw_input(c);
-            continue;
-        }
-        if (k == 0x0C) {
-            apply_layout(c);
-            continue;
-        }
-        if (k == 0x03) {
-            unsigned char etx = 0x03;
-            direct_send(c, &etx, 1);
-            c->tui.input_len = 0;
-            c->tui.sent_len  = 0;
-            c->tui.cursor    = 0;
-            draw_input(c);
-            continue;
-        }
-
-        insert_char(c, k);
-        if (c->proto.local_echo) {
-            direct_send(c, &k, 1);
-            c->tui.sent_len = c->tui.input_len;
-            c->tui.cursor   = 0;
         }
         draw_input(c);
+        return;
+    }
+    if (k == 0x17) {
+        while (c->tui.cursor > 0 &&
+               isspace(c->tui.input_buf[c->tui.sent_len + c->tui.cursor - 1]))
+            delete_before_cursor(c);
+        while (c->tui.cursor > 0 &&
+               !isspace(c->tui.input_buf[c->tui.sent_len + c->tui.cursor - 1]))
+            delete_before_cursor(c);
+        draw_input(c);
+        return;
+    }
+    if (k == 0x0C) {
+        apply_layout(c);
+        return;
+    }
+    if (k == 0x03) {
+        unsigned char etx = 0x03;
+        direct_send(c, &etx, 1);
+        c->tui.input_len = 0;
+        c->tui.sent_len  = 0;
+        c->tui.cursor    = 0;
+        draw_input(c);
+        return;
+    }
+
+    insert_char(c, k);
+    if (c->proto.local_echo) {
+        direct_send(c, &k, 1);
+        c->tui.sent_len = c->tui.input_len;
+        c->tui.cursor   = 0;
+    }
+    draw_input(c);
+}
+
+void handle_stdin_chunk(zt_ctx *c, const unsigned char *buf, size_t n) {
+    c->proto.tab_echo = false; /* stop echo capture on any user input */
+
+    /* One read() can hold several keys — fast typing, key repeat, a mouse drag —
+     * and can end in the middle of a sequence. Split it into keys and keep an
+     * unfinished tail for the next call; acting on only the first sequence of a
+     * chunk lost the rest (ZT-070). */
+    while (n > 0) {
+        size_t pend = c->tui.key_pend_len;
+        if (pend > 0) {
+            size_t         room = sizeof c->tui.key_pend - pend;
+            size_t         add  = n < room ? n : room;
+            unsigned char *kp   = c->tui.key_pend;
+            memcpy(kp + pend, buf, add);
+            size_t len = key_len(kp, pend + add);
+            if (len == 0) {
+                c->tui.key_pend_len = pend + add;
+                return;
+            }
+            c->tui.key_pend_len = 0;
+            /* A tail that turns out not to be a sequence can end before the new
+             * bytes start; those then get parsed on their own. */
+            size_t used = len > pend ? len - pend : 0;
+            handle_key(c, kp, len);
+            buf += used;
+            n -= used;
+            continue;
+        }
+        size_t len = key_len(buf, n);
+        if (len == 0) {
+            memcpy(c->tui.key_pend, buf, n);
+            c->tui.key_pend_len = n;
+            return;
+        }
+        handle_key(c, buf, len);
+        buf += len;
+        n -= len;
     }
 }

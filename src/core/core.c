@@ -21,6 +21,8 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -28,6 +30,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -100,8 +103,25 @@ void zt_trace(const char *fmt, ...) {
         if (access(ZT_TRACE_SENTINEL, F_OK) != 0) return;
         path = ZT_TRACE_SENTINEL;
     }
-    FILE *f = fopen(path, "a");
-    if (!f) return;
+    /* The sentinel lives at a fixed name in world-writable /tmp: refuse to
+     * follow a symlink, and refuse a file another user planted, or tracing
+     * would append to a file of their choosing (ZT-073). An explicit
+     * ZYTERM_TRACE path is the operator's own choice and is used as given. */
+    bool sentinel = strcmp(path, ZT_TRACE_SENTINEL) == 0;
+    int  fd       = open(
+        path, O_WRONLY | O_APPEND | O_CLOEXEC | O_NONBLOCK | (sentinel ? O_NOFOLLOW : O_CREAT),
+        0600);
+    if (fd < 0) return;
+    struct stat st;
+    if (sentinel && (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid())) {
+        close(fd);
+        return;
+    }
+    FILE *f = fdopen(fd, "a");
+    if (!f) {
+        close(fd);
+        return;
+    }
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     fprintf(f, "[%ld.%06ld pid=%d] ", (long)ts.tv_sec, (long)(ts.tv_nsec / 1000),
@@ -140,6 +160,15 @@ __attribute__((format(printf, 2, 3))) void log_notice(zt_ctx *c, const char *fmt
     int n = vsnprintf(b, sizeof b, fmt, ap);
     va_end(ap);
     if (n <= 0) return;
+    /* vsnprintf returns the would-be length; clamp to what is actually in b[]
+     * or a long device path / command reads past the stack buffer (ZT-053). */
+    if ((size_t)n >= sizeof b) n = (int)sizeof b - 1;
+    if (!zt_g_ui_active) {
+        /* No TUI (startup, --dump, teardown): stdout may be a capture, and the
+         * alt-screen isn't up, so an in-stream notice would only corrupt it. */
+        fprintf(stderr, "zyterm: %s\n", b);
+        return;
+    }
     ob_cstr("\0338\033[38;5;60m\xe2\x94\x82\033[0m \033[38;5;245m");
     ob_write(b, (size_t)n);
     ob_cstr("\033[0m\r\n\0337");
@@ -203,6 +232,32 @@ void ob_set_record_callback(void (*cb)(const unsigned char *, size_t)) {
     s_ob_record_cb = cb;
 }
 
+/* Write to the operator's terminal. stdout can be O_NONBLOCK without our
+ * asking — a tty's stdin/stdout/stderr usually share one open file description,
+ * so any program that set the flag on one leaves it on all three. Bailing out
+ * on EAGAIN there dropped the rest of a frame mid-escape and garbled the
+ * screen; wait for room instead, but give up on a terminal that accepts nothing
+ * for a while rather than hang (INVARIANTS §3). */
+#define OB_STALL_MS 2000
+static void ob_write_stdout(const unsigned char *p, size_t n) {
+    while (n > 0) {
+        ssize_t w = write(STDOUT_FILENO, p, n);
+        if (w > 0) {
+            p += (size_t)w;
+            n -= (size_t)w;
+            continue;
+        }
+        if (w < 0 && errno == EINTR) {
+            if (zt_g_quit) return;
+            continue;
+        }
+        if (w == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) return;
+        struct pollfd pf = {.fd = STDOUT_FILENO, .events = POLLOUT};
+        int           pr = poll(&pf, 1, OB_STALL_MS);
+        if (pr == 0 || (pr < 0 && errno != EINTR) || (pr < 0 && zt_g_quit)) return;
+    }
+}
+
 void ob_write(const void *p, size_t n) {
     if (!p || n == 0) return;
     if (s_ob_len + n > OB_CAP) {
@@ -210,7 +265,7 @@ void ob_write(const void *p, size_t n) {
         ob_flush();
         if (n > OB_CAP) {
             if (s_ob_record_cb) s_ob_record_cb((const unsigned char *)p, n);
-            (void)zt_write_all(STDOUT_FILENO, p, n);
+            ob_write_stdout((const unsigned char *)p, n);
             return;
         }
     }
@@ -225,7 +280,7 @@ void ob_cstr(const char *s) {
 void ob_flush(void) {
     if (s_ob_len == 0) return;
     if (s_ob_record_cb) s_ob_record_cb(s_ob, s_ob_len);
-    (void)zt_write_all(STDOUT_FILENO, s_ob, s_ob_len);
+    ob_write_stdout(s_ob, s_ob_len);
     s_ob_len = 0;
 }
 
@@ -258,6 +313,42 @@ int zt_write_all(int fd, const void *buf, size_t n) {
 int zt_write_cstr(int fd, const char *s) {
     if (!s) return 0;
     return zt_write_all(fd, s, strlen(s));
+}
+
+/* Block the signals the main loop handles, before creating a worker thread, so
+ * the new thread inherits a mask that keeps them off it. The kernel may deliver
+ * a process-directed signal to any thread that has it unblocked; if a worker
+ * took SIGINT/SIGWINCH the flag was set but main's poll() was never
+ * interrupted, delaying quit/resize to the next timeout (ZT-057). Synchronous
+ * faults stay unblocked: blocking them makes the kernel kill the process
+ * without running sig_crash, leaving the terminal in raw mode. */
+void zt_thread_sigmask_begin(sigset_t *saved) {
+    sigset_t block;
+    sigfillset(&block);
+    sigdelset(&block, SIGSEGV);
+    sigdelset(&block, SIGBUS);
+    sigdelset(&block, SIGFPE);
+    sigdelset(&block, SIGILL);
+    sigdelset(&block, SIGABRT);
+    pthread_sigmask(SIG_SETMASK, &block, saved);
+}
+
+void zt_thread_sigmask_end(const sigset_t *saved) {
+    pthread_sigmask(SIG_SETMASK, saved, NULL);
+}
+
+/* Call in a forked child before exec: ignored dispositions survive execve, so
+ * without this every hook/filter/clipboard helper ran with SIGPIPE ignored and
+ * pipelines like `yes | head` inside a hook never terminated. Uses only
+ * async-signal-safe calls. */
+void zt_child_reset_signals(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof sa);
+    sa.sa_handler = SIG_DFL;
+    sigaction(SIGPIPE, &sa, NULL);
+    sigset_t none;
+    sigemptyset(&none);
+    sigprocmask(SIG_SETMASK, &none, NULL);
 }
 
 void zt_warn(const char *fmt, ...) {
@@ -417,7 +508,11 @@ void                    install_signals(void) {
     memset(&crash_sa, 0, sizeof crash_sa);
     sigemptyset(&crash_sa.sa_mask);
     crash_sa.sa_handler = sig_crash;
-    crash_sa.sa_flags   = SA_RESETHAND; /* one-shot: re-raise hits SIG_DFL */
+    /* One-shot: the re-raise hits SIG_DFL. SA_NODEFER because the kernel would
+     * otherwise keep the signal blocked inside the handler: raise() then only
+     * marked it pending and the following _exit() turned every crash into a
+     * plain exit status with no core dump (ZT-058). */
+    crash_sa.sa_flags = SA_RESETHAND | SA_NODEFER;
     sigaction(SIGSEGV, &crash_sa, &s_prev_segv);
     sigaction(SIGABRT, &crash_sa, &s_prev_abrt);
     sigaction(SIGBUS, &crash_sa, &s_prev_bus);

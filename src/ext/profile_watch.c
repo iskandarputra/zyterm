@@ -42,25 +42,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/inotify.h>
-#include <time.h>
 #include <unistd.h>
 
-/* Track basename + last-event time as file-statics. There's only ever
- * one watched profile (--profile takes a single argument). */
-static char            s_basename[256] = {0};
-static struct timespec s_last_event    = {0};
-
-/* 200 ms debounce window — long enough to coalesce vim's
- * CREATE/CLOSE_WRITE/MOVED_TO burst on :w, short enough to feel
- * instant when the user hits save. */
+/* Wait until the file has been quiet this long before loading it. Editors and
+ * shell redirections produce a burst (CREATE of an empty file, then the writes,
+ * then CLOSE_WRITE / MOVED_TO); loading on the first event read the empty file
+ * and then ignored the event for the finished one (ZT-063). */
 #define ZT_PROFILE_DEBOUNCE_MS 200
-
-static bool within_debounce(const struct timespec *now_ts) {
-    if (s_last_event.tv_sec == 0 && s_last_event.tv_nsec == 0) return false;
-    long ms = (now_ts->tv_sec - s_last_event.tv_sec) * 1000L +
-              (now_ts->tv_nsec - s_last_event.tv_nsec) / 1000000L;
-    return ms < ZT_PROFILE_DEBOUNCE_MS;
-}
 
 int profile_watch_start(zt_ctx *c, const char *name) {
     if (!c || !name || !*name) return -1;
@@ -79,9 +67,10 @@ int profile_watch_start(zt_ctx *c, const char *name) {
     *slash             = '\0';
     const char *dir    = path;
     const char *basenm = slash + 1;
-    snprintf(s_basename, sizeof s_basename, "%s", basenm);
+    snprintf(c->ext.profile_basename, sizeof c->ext.profile_basename, "%s", basenm);
+    c->ext.profile_reload_pending = false;
 
-    int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+    int fd                        = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (fd < 0) return -1;
 
     int wd = inotify_add_watch(fd, dir, IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE);
@@ -99,6 +88,14 @@ int profile_watch_start(zt_ctx *c, const char *name) {
     return 0;
 }
 
+int profile_watch_due_ms(const zt_ctx *c) {
+    if (!c || c->ext.profile_inotify_fd <= 0 || !c->ext.profile_reload_pending) return -1;
+    struct timespec t;
+    now(&t);
+    double left = ZT_PROFILE_DEBOUNCE_MS - ts_diff_sec(&t, &c->ext.profile_event_at) * 1000.0;
+    return left > 0 ? (int)left + 1 : 0;
+}
+
 void profile_watch_tick(zt_ctx *c) {
     if (!c || c->ext.profile_inotify_fd <= 0) return;
 
@@ -108,7 +105,7 @@ void profile_watch_tick(zt_ctx *c) {
      * editor-save burst we typically see. */
     char    buf[4096] __attribute__((aligned(__alignof__(struct inotify_event))));
     ssize_t n = read(c->ext.profile_inotify_fd, buf, sizeof buf);
-    if (n <= 0) return; /* EAGAIN / no events */
+    if (n < 0) n = 0; /* EAGAIN / no events — a reload may still be due */
 
     bool        match = false;
     const char *end   = buf + n;
@@ -126,21 +123,23 @@ void profile_watch_tick(zt_ctx *c) {
             /* Bound the strcmp at ev->len so we can't run past the event
              * record if the NUL is missing. */
             size_t name_max = ev->len;
-            if (strnlen(ev->name, name_max) < name_max && strcmp(ev->name, s_basename) == 0) {
+            if (strnlen(ev->name, name_max) < name_max &&
+                strcmp(ev->name, c->ext.profile_basename) == 0) {
                 match = true;
             }
         }
         p += step;
     }
-    if (!match) return;
 
-    struct timespec now_ts;
-    clock_gettime(CLOCK_MONOTONIC, &now_ts);
-    if (within_debounce(&now_ts)) {
-        s_last_event = now_ts;
+    struct timespec t;
+    now(&t);
+    if (match) {
+        c->ext.profile_event_at       = t;
+        c->ext.profile_reload_pending = true;
         return;
     }
-    s_last_event = now_ts;
+    if (profile_watch_due_ms(c) != 0) return;
+    c->ext.profile_reload_pending = false;
 
     if (profile_load(c, c->ext.profile_name) == 0) {
         log_notice(c,

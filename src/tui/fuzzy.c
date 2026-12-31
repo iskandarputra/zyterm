@@ -75,9 +75,7 @@ bool fuzzy_handle(zt_ctx *c, unsigned char k) {
     }
     if (k == 0x7F || k == 0x08) {
         if (c->tui.fuzzy_len > 0) c->tui.fuzzy_buf[--c->tui.fuzzy_len] = 0;
-        return true;
-    }
-    if (k >= 32 && k < 127 && c->tui.fuzzy_len < sizeof c->tui.fuzzy_buf - 1) {
+    } else if (k >= 32 && k < 127 && c->tui.fuzzy_len < sizeof c->tui.fuzzy_buf - 1) {
         c->tui.fuzzy_buf[c->tui.fuzzy_len++] = (char)k;
         c->tui.fuzzy_buf[c->tui.fuzzy_len]   = 0;
     }

@@ -149,6 +149,15 @@ void http_stop(zt_ctx *c) {
     }
 }
 
+size_t http_poll_fds(const zt_ctx *c, struct pollfd *p, size_t cap) {
+    if (!c || c->net.http_fd < 0 || cap == 0) return 0;
+    size_t n = 0;
+    p[n++]   = (struct pollfd){.fd = c->net.http_fd, .events = POLLIN};
+    for (int i = 0; i < HC_MAX && n < cap; i++)
+        if (g_conn[i].fd >= 0) p[n++] = (struct pollfd){.fd = g_conn[i].fd, .events = POLLIN};
+    return n;
+}
+
 /* Stash a freshly-accepted fd into an HC_NEW slot. The actual request
  * read + classify happens in hc_pump_new() on subsequent http_tick()
  * passes — never inside a blocking loop. */
@@ -195,6 +204,11 @@ static void hc_pump_new(zt_ctx *c, int i) {
                  * segments is truncated/dropped while we return 204. */
                 if (h->req_len >= 5 && strncmp(h->req_buf, "POST ", 5) == 0) {
                     long clen = http_content_length(h->req_buf, header_len);
+                    if (clen < 0) {
+                        send_text_c(c, h->fd, "400 Bad Request", "text/plain", "", 0);
+                        hc_close(i);
+                        return;
+                    }
                     if (clen > (long)(sizeof h->req_buf - 1 - header_len)) {
                         /* declared body can't fit our bounded request buffer */
                         send_text_c(c, h->fd, "413 Payload Too Large", "text/plain", "", 0);

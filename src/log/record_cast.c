@@ -37,6 +37,10 @@
 /* Single-recording state. zyterm only ever runs one --rec at a time. */
 static FILE           *s_fp = NULL;
 static struct timespec s_t0 = {0};
+/* Tail of a UTF-8 character cut by a read()/flush boundary, held for the next
+ * event: each event string has to be valid on its own. */
+static unsigned char s_carry[4];
+static size_t        s_carry_len = 0;
 
 /* ── helpers ───────────────────────────────────────────────────────────── */
 
@@ -46,54 +50,16 @@ static double now_rel(void) {
     return (double)(t.tv_sec - s_t0.tv_sec) + (double)(t.tv_nsec - s_t0.tv_nsec) / 1e9;
 }
 
-/* JSON-string-escape one byte into @c out (which must hold >= 8 bytes:
- * worst case is the 6-char "\uXXXX" plus the snprintf NUL terminator).
- * Returns the number of bytes written (NOT counting the NUL). */
-static size_t json_escape_byte(unsigned char b, char *out) {
-    switch (b) {
-    case '"':
-        out[0] = '\\';
-        out[1] = '"';
-        return 2;
-    case '\\':
-        out[0] = '\\';
-        out[1] = '\\';
-        return 2;
-    case '\b':
-        out[0] = '\\';
-        out[1] = 'b';
-        return 2;
-    case '\f':
-        out[0] = '\\';
-        out[1] = 'f';
-        return 2;
-    case '\n':
-        out[0] = '\\';
-        out[1] = 'n';
-        return 2;
-    case '\r':
-        out[0] = '\\';
-        out[1] = 'r';
-        return 2;
-    case '\t':
-        out[0] = '\\';
-        out[1] = 't';
-        return 2;
-    default:
-        if (b < 0x20 || b == 0x7f) {
-            int w = snprintf(out, 8, "\\u%04x", b);
-            return (w > 0) ? (size_t)w : 0;
-        }
-        out[0] = (char)b;
-        return 1;
-    }
-}
-
 static void json_write_escaped(FILE *fp, const unsigned char *buf, size_t n) {
-    char scratch[8];
-    for (size_t i = 0; i < n; i++) {
-        size_t w = json_escape_byte(buf[i], scratch);
-        fwrite(scratch, 1, w, fp);
+    char esc[1024 * 6];
+    while (n > 0) {
+        size_t seg = n > 1024 ? 1024 : n;
+        /* keep a multibyte character whole across our own segments */
+        for (int k = 0; seg < n && k < 3 && (buf[seg] & 0xC0) == 0x80; k++)
+            seg--;
+        fwrite(esc, 1, zt_json_escape(buf, seg, esc), fp);
+        buf += seg;
+        n -= seg;
     }
 }
 
@@ -116,8 +82,9 @@ int cast_record_open(zt_ctx *c, const char *path) {
         return -1;
     }
     if (s_fp) cast_record_close(c);
+    s_carry_len = 0;
 
-    s_fp = fopen(path, "wb");
+    s_fp        = fopen(path, "wb");
     if (!s_fp) return -1;
 
     /* Line-buffered so a Ctrl+C still leaves a parseable file on disk. */
@@ -148,7 +115,37 @@ int cast_record_open(zt_ctx *c, const char *path) {
 void cast_record_o(const unsigned char *buf, size_t n) {
     if (!s_fp || !buf || !n) return;
 
+    /* Finish a character carried over from the previous event. */
+    unsigned char joined[8];
+    size_t        jn = s_carry_len;
+    if (jn > 0) {
+        memcpy(joined, s_carry, jn);
+        while (n > 0 && zt_utf8_seq(joined, jn) < 0) {
+            joined[jn++] = *buf++;
+            n--;
+        }
+        s_carry_len = 0;
+        if (zt_utf8_seq(joined, jn) < 0) { /* still incomplete: keep waiting */
+            memcpy(s_carry, joined, jn);
+            s_carry_len = jn;
+            return;
+        }
+    }
+    /* Hold back an incomplete character at the end. */
+    for (size_t back = 1; back <= 3 && back <= n; back++) {
+        unsigned char b = buf[n - back];
+        if ((b & 0xC0) == 0x80) continue;
+        if (b >= 0xC0 && zt_utf8_seq(buf + n - back, back) < 0) {
+            memcpy(s_carry, buf + n - back, back);
+            s_carry_len = back;
+            n -= back;
+        }
+        break;
+    }
+    if (jn == 0 && n == 0) return;
+
     fprintf(s_fp, "[%.6f, \"o\", \"", now_rel());
+    json_write_escaped(s_fp, joined, jn);
     json_write_escaped(s_fp, buf, n);
     fputs("\"]\n", s_fp);
 }
@@ -174,7 +171,8 @@ static void record_cast_embed_reset(void) {
         fclose(s_fp);
         s_fp = NULL;
     }
-    s_t0 = (struct timespec){0};
+    s_t0        = (struct timespec){0};
+    s_carry_len = 0;
 }
 
 __attribute__((constructor)) static void record_cast_register_embed_reset(void) {

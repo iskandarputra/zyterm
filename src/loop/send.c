@@ -183,6 +183,7 @@ void flush_unsent(zt_ctx *c) {
 void loop_wire_sinks(zt_ctx *c) {
     if (!c) return;
     c->core.rx_sink      = render_rx;
+    c->core.rx_frame_end = render_end_line;
     c->core.tx_direct    = direct_send;
     c->core.tx_trickle   = trickle_send;
     c->core.line_hook    = hooks_on_line;

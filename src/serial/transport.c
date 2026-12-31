@@ -39,6 +39,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -95,16 +96,60 @@ static int parse_url(const char *url, char *scheme, size_t scs, char *host, size
 
 /* ── socket open ──────────────────────────────────────────────────────── */
 
+/* Why the last transport_open() failed. Every failure is returned, never fatal
+ * here: the reconnect loop calls this too, and dying on a DNS hiccup there threw
+ * away a live session that only had to wait (ZT-060). setup_serial() turns this
+ * text into the fatal startup diagnostic. */
+static char s_last_error[384];
+
+const char *transport_last_error(void) {
+    return s_last_error[0] ? s_last_error : strerror(errno);
+}
+
+__attribute__((format(printf, 2, 3))) static int fail(int err, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(s_last_error, sizeof s_last_error, fmt, ap);
+    va_end(ap);
+    errno = err;
+    return -1;
+}
+
+/* Wait for a non-blocking connect to finish, within ZT_CONNECT_TIMEOUT_MS
+ * overall. A signal (SIGWINCH from a terminal resize) restarts the wait rather
+ * than failing the attempt. Returns 0 or an errno value. */
+static int wait_connected(int fd) {
+    struct timespec t0, t;
+    now(&t0);
+    for (;;) {
+        now(&t);
+        int left = ZT_CONNECT_TIMEOUT_MS - (int)(ts_diff_sec(&t, &t0) * 1000.0);
+        if (left <= 0) return ETIMEDOUT;
+        struct pollfd pc = {.fd = fd, .events = POLLOUT};
+        int           pr = poll(&pc, 1, left);
+        if (pr < 0) {
+            if (errno == EINTR && !zt_g_quit) continue;
+            return errno;
+        }
+        if (pr == 0) return ETIMEDOUT;
+        int       soerr = 0;
+        socklen_t slen  = sizeof soerr;
+        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &slen) != 0) return errno;
+        return soerr;
+    }
+}
+
 int transport_open(const char *url, bool *out_telnet) {
     char scheme[16], host[256], port[16];
+    s_last_error[0] = '\0';
     if (parse_url(url, scheme, sizeof scheme, host, sizeof host, port, sizeof port) < 0)
-        zt_die("zyterm: bad transport URL: %s (expected scheme://host:port)", url);
+        return fail(EINVAL, "bad transport URL: %s (expected scheme://host:port)", url);
 
-    if (!strcmp(scheme, "rfc2217")) {
-        zt_die("zyterm: rfc2217:// is not yet implemented; "
-               "for now use 'ser2net' in raw mode and connect with tcp://%s:%s",
-               host, port);
-    }
+    if (!strcmp(scheme, "rfc2217"))
+        return fail(EINVAL,
+                    "rfc2217:// is not yet implemented; "
+                    "for now use 'ser2net' in raw mode and connect with tcp://%s:%s",
+                    host, port);
 
     bool telnet = (strcmp(scheme, "telnet") == 0);
     if (out_telnet) *out_telnet = telnet;
@@ -113,7 +158,11 @@ int transport_open(const char *url, bool *out_telnet) {
     hints.ai_family   = AF_UNSPEC;
     hints.ai_socktype = SOCK_STREAM;
     int rc            = getaddrinfo(host, port, &hints, &res);
-    if (rc != 0) zt_die("zyterm: %s://%s:%s: %s", scheme, host, port, gai_strerror(rc));
+    /* EAI_AGAIN (resolver unreachable) may clear up; anything else — unknown
+     * host, bad service — is a configuration error the operator must see. */
+    if (rc != 0)
+        return fail(rc == EAI_AGAIN ? EHOSTUNREACH : EINVAL, "%s://%s:%s: %s", scheme, host,
+                    port, gai_strerror(rc));
 
     int fd         = -1;
     int last_errno = 0;
@@ -131,18 +180,8 @@ int transport_open(const char *url, bool *out_telnet) {
         if (connect(fd, ai->ai_addr, ai->ai_addrlen) == 0)
             break; /* immediate (e.g. loopback) */
         if (errno == EINPROGRESS) {
-            struct pollfd pc = {.fd = fd, .events = POLLOUT};
-            int           pr = poll(&pc, 1, ZT_CONNECT_TIMEOUT_MS);
-            if (pr > 0 && (pc.revents & POLLOUT)) {
-                int       soerr = 0;
-                socklen_t slen  = sizeof soerr;
-                if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &soerr, &slen) == 0 && soerr == 0)
-                    break; /* connection established */
-                last_errno = soerr ? soerr : ECONNREFUSED;
-            } else {
-                /* pr == 0 → timed out; pr < 0 → poll error (e.g. EINTR). */
-                last_errno = (pr == 0) ? ETIMEDOUT : errno;
-            }
+            last_errno = wait_connected(fd);
+            if (last_errno == 0) break; /* connection established */
         } else {
             last_errno = errno;
         }

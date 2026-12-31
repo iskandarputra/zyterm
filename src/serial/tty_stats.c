@@ -97,6 +97,18 @@ void tty_stats_poll(zt_ctx *c) {
 #if defined(__linux__)
     struct serial_icounter_struct ic;
     if (ioctl(c->serial.fd, TIOCGICOUNT, &ic) == 0) {
+        /* The driver's counters are cumulative since the device was plugged in,
+         * not since we opened it. Take the first sample after each (re)open as
+         * the baseline; reporting it as a delta flashed errors that happened
+         * before zyterm started. */
+        if (!c->serial.kern_baselined) {
+            c->serial.kern_frame_err   = (unsigned)ic.frame;
+            c->serial.kern_overrun_err = (unsigned)ic.overrun;
+            c->serial.kern_parity_err  = (unsigned)ic.parity;
+            c->serial.kern_brk         = (unsigned)ic.brk;
+            c->serial.kern_buf_overrun = (unsigned)ic.buf_overrun;
+            c->serial.kern_baselined   = true;
+        }
         /* Raise a flash the first time anything goes wrong per tick. */
         unsigned new_frame   = kern_delta((unsigned)ic.frame, c->serial.kern_frame_err);
         unsigned new_overrun = kern_delta((unsigned)ic.overrun, c->serial.kern_overrun_err);

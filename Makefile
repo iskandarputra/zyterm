@@ -4,13 +4,13 @@
 # Source layout (modules under src/):
 #   core/    helpers, signals, terminal, time, output buffer, CRC
 #   serial/  serial port setup, fast I/O, kernel UART counters, autobaud
-#   log/     persistent log file, JSONL emit, scrollback ring
+#   log/     persistent log file, JSONL emit, scrollback ring, log-level mute
 #   proto/   frame decoders, X/Y/ZMODEM, F-key macros, clipboard (dlopen xcb),
 #            OSC, SGR, KGDB pass-through
 #   render/  RX rendering pipeline, throughput sparkline
 #   tui/     HUD, dialogs, search, pager, fuzzy finder
 #   net/     HTTP/SSE/WS bridge, Prometheus metrics, detach/attach sessions
-#   ext/     bookmarks, diff, filter, log-level mute, multi-pane, profiles, reconnect
+#   ext/     bookmarks, diff, filter, event hooks, profiles + hot-reload
 #   loop/    keyboard input, send pipeline, RX reader thread, run loops
 #   main.c   CLI parsing + entry point
 #

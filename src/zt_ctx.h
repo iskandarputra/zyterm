@@ -224,6 +224,7 @@ typedef struct zt_ctx {
         unsigned        kern_parity_err;  /**< TIOCGICOUNT parity.                      */
         unsigned        kern_brk;         /**< TIOCGICOUNT brk.                         */
         unsigned        kern_buf_overrun; /**< TIOCGICOUNT buf_overrun.                 */
+        bool            kern_baselined;   /**< Counters above hold a post-open sample.  */
         unsigned        modem_lines;      /**< TIOCMGET mask (DCD/DTR/DSR/CTS/RI/RTS).  */
         struct timespec t_last_stats;     /**< Last TIOCGICOUNT poll time.              */
 
@@ -285,6 +286,15 @@ typedef struct zt_ctx {
         size_t search_len;
         int    search_hits;
         int    search_current;
+        int    search_line; /**< Last hit as 1 + line_from_bottom; 0 = none.   */
+
+        /* Unfinished escape sequence at the end of the last stdin read. */
+        unsigned char key_pend[32];
+        size_t        key_pend_len;
+
+        /* bookmark list overlay (Ctrl+A [) */
+        bool bookmark_mode;
+        int  bookmark_num; /**< Digits typed so far.                      */
 
         /* Tier 4 — fuzzy finder overlay */
         bool   fuzzy_mode;
@@ -321,9 +331,10 @@ typedef struct zt_ctx {
     } tui;
 
     struct {
-        int           fd;     /**< Log-file FD, or -1 when no active log.   */
-        const char   *path;   /**< Log file path.                           */
-        zt_log_format format; /**< Log format (text, JSON, raw).            */
+        int           fd;                     /**< Log-file FD, or -1 when no active log.   */
+        const char   *path;                   /**< Log file path.                           */
+        char          path_buf[PATH_MAX_LEN]; /**< Backs path for auto-named / renamed logs. */
+        zt_log_format format;                 /**< Log format (text, JSON, raw).            */
         uint64_t      bytes;
         uint64_t      max_bytes; /**< 0 = no rotation.                         */
 
@@ -397,9 +408,11 @@ typedef struct zt_ctx {
         unsigned char len16_lenb[2]; /**< Two-byte little-endian length header.    */
         int           len16_have;    /**< 0/1/2 bytes of length header consumed.   */
         size_t        len16_need;    /**< Decoded payload length to collect.       */
+        size_t        len16_skip;    /**< Payload bytes of an oversize frame left
+                                          to discard.                              */
 
-        zt_crc_mode   crc_mode;
-        bool          crc_append; /**< Auto-append CRC to TX frames.            */
+        zt_crc_mode crc_mode;
+        bool        crc_append; /**< Auto-append CRC to TX frames.            */
 
         /* Tier 2 — device-RX SGR-only filter (ADR-0009). When on (default),
          * only well-formed SGR (CSI … m, params 0-9 ; :) reaches the
@@ -435,6 +448,11 @@ typedef struct zt_ctx {
          * neutralizing standalone C1 controls (0x80-0x9F) that would otherwise
          * drive a C1-honoring terminal — ZT-041 / INVARIANTS §6. */
         unsigned utf8_cont;
+        /* The sequence is held here until it is complete and proven valid, so
+         * neither an overlong form nor an encoded C1 control (U+0080-U+009F,
+         * e.g. C2 9B = CSI) reaches the terminal (ZT-056). */
+        unsigned char utf8_buf[4];
+        unsigned      utf8_len;
 
         /* Tier 1 — line-ending translation (--map-out / --map-in). */
         zt_eol_map   map_out;
@@ -455,6 +473,10 @@ typedef struct zt_ctx {
         const char *profile_name;
         int         profile_inotify_fd;
         int         profile_inotify_wd;
+        /* Pending reload: set by an inotify event, run once the file is quiet. */
+        char            profile_basename[256];
+        struct timespec profile_event_at;
+        bool            profile_reload_pending;
 
         /* event hooks (--on-match / --on-connect / --on-disconnect).
          * Opaque to ctx consumers; managed entirely by ext/hooks.c. */
@@ -488,6 +510,9 @@ typedef struct zt_ctx {
          * the net bridge about typing without an up-call. NULL until wired. */
         void (*line_hook)(struct zt_ctx *c, const unsigned char *line, size_t len);
         void (*input_notify)(struct zt_ctx *c);
+        /* End-of-frame: flush the assembling line so each decoded frame is its
+         * own scrollback entry (wired to render_end_line). */
+        void (*rx_frame_end)(struct zt_ctx *c);
     } core;
 } zt_ctx;
 

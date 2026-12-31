@@ -36,9 +36,47 @@ HOW TO ADD A DEFECT
 | ID | Sev | Area | Location | Status | What's wrong → fix direction |
 |----|-----|------|----------|--------|------------------------------|
 
-_None open. ZT-030 … ZT-049 are fixed and merged to `main` (2026-07-04) — see **Resolved**._
+| ZT-078 | ⚪ | dead code | `src/proto/xmodem.c`, `src/tui/pager.c` | open | The file-transfer engines and the pager have no flag or key in the shipped binary → add a UI entry point, or remove them. |
+| ZT-079 | ⚪ | blocking-in-loop | `src/serial/transport.c` | open | Each reconnect attempt to a `tcp://` peer resolves and connects on the main thread, so the UI can pause for the connect timeout, or longer on slow DNS → connect asynchronously. |
 
 ## Resolved
+
+### 2026-12 wave — full source audit (ZT-051 … ZT-077)
+
+Every source file was re-read. Regression tests: `tests/unit/test_regressions.c` and
+`tests/integration/test_reconnect_tcp.c`. The suite passes in release, under ASan+UBSan, and the
+threaded tests under TSan. Not run for this wave: clang, libFuzzer, clang-format, cppcheck, and real
+serial hardware (pseudo-terminals and local TCP were used).
+
+| ID | Sev | Area | Resolution |
+|----|-----|------|------------|
+| [ZT-051](issues/ZT-051-startup-self-free-uaf.md) | 🔴 | memsafety | **Fixed** — `--filter`, `--metrics` and `--detach` freed the string they were still reading, on every start. They now copy before freeing. `src/ext/filter.c`, `src/net/metrics.c`, `src/net/session.c`. |
+| ZT-052 | 🟠 | concurrency | **Fixed** — A wake byte left in the reader thread's pipe with an empty ring was never read, so `poll()` returned at once forever. The empty case now acknowledges the wake. The worker sleeps in `poll()` instead of `usleep` polling. `src/loop/rx_thread.c`. |
+| ZT-053 | 🟠 | memsafety | **Fixed** — Stack over-reads: a long notice or device path in the banner used `vsnprintf`'s untruncated length, and the telnet path used a buffer after its scope ended. `src/core/core.c`, `src/loop/runtime.c`. |
+| [ZT-054](issues/ZT-054-metrics-unlinks-any-file.md) | 🔴 | data loss | **Fixed** — `--metrics PATH` deleted whatever was at PATH, including a regular file. Only a stale socket is removed now. `src/net/metrics.c`. |
+| ZT-055 | 🟠 | logging | **Fixed** — `--log-format json` interleaved text lines with records and could emit invalid UTF-8; `raw` had timestamps in it; TX was never recorded in JSON. Each format now contains only itself. `src/log/`, `src/loop/runtime.c`. |
+| [ZT-056](issues/ZT-056-utf8-encoded-c1-bypass.md) | 🔴 | security | **Fixed** — A device could send CSI/OSC as UTF-8 (`C2 9B`, `C2 9D`) and bypass the escape filter on terminals that honour C1. `src/render/render.c`. |
+| ZT-057 | ⚪ | concurrency | **Fixed** — Worker threads could receive SIGINT/SIGWINCH, delaying quit or resize to the next timeout. `src/core/core.c`. |
+| ZT-058 | 🟠 | signals | **Fixed** — Crashes ended as a plain exit status with no core dump, because the signal was blocked when re-raised. `src/core/core.c`. |
+| ZT-059 | 🟠 | blocking / fork safety | **Fixed** — Hooks called `setenv` after `fork` in a threaded process; a stuck clipboard helper could freeze the UI. The environment is built first, and helpers get at most one second. `src/ext/hooks.c`, `src/proto/osc.c`. |
+| [ZT-060](issues/ZT-060-tcp-peer-close-spins.md) | 🔴 | reconnect | **Fixed** — When a `tcp://`/`telnet://` peer closed, zyterm used 100% CPU and never reconnected; a DNS failure while reconnecting ended the session. `src/loop/runtime.c`, `src/loop/rx_thread.c`, `src/serial/transport.c`. |
+| ZT-061 | 🟠 | protocol | **Fixed** — XMODEM/YMODEM used the wrong CRC start value and treated a full TX queue as an error, so no transfer with a real peer worked. Checked against `lrzsz` in both directions. `src/proto/xmodem.c`, `src/core/crc.c`. |
+| ZT-062 | 🟠 | autobaud | **Fixed** — After a failed probe the port stayed at the last rate tried (4 Mbaud). The rate is now programmed again. `src/loop/autobaud.c`. |
+| ZT-063 | ⚪ | config | **Fixed** — Hot-reload could load a half-written profile and ignore the finished one. It now waits until the file is quiet. `src/ext/profile_watch.c`. |
+| ZT-064 | 🟠 | framing | **Fixed** — An oversize length-prefixed frame desynchronised the decoder for good; its payload is now skipped. `src/proto/framing.c`. |
+| ZT-065 | ⚪ | framing | **Fixed** — Decoded frames ran together on one line. Each frame is now its own scrollback line. `src/proto/framing.c`, `src/render/render.c`. |
+| ZT-066 | 🟠 | tui | **Fixed** — Scrolled view, selection and bookmarks slid onto newer text while data arrived. `src/log/scrollback.c`. |
+| ZT-067 | ⚪ | render | **Fixed** — A coloured line that hit the length cap lost its colour reset. `src/render/render.c`. |
+| ZT-068 | 🟠 | automation | **Fixed** — `--on-match` and `--watch` saw our timestamp in front of the line, so `/^DATA/` never matched. `src/render/render.c`. |
+| ZT-069 | 🟠 | dead controls | **Fixed** — `--mute-dbg`/`--mute-inf`, the `~.` passthrough exit, bookmark jump/delete, and data bits/parity/stop bits in the settings menu did nothing. All are wired. `src/loop/input.c`, `src/render/render.c`. |
+| ZT-070 | 🟠 | input | **Fixed** — Only the first escape sequence of a read was handled, so keys were lost under key repeat or mouse drags. `src/loop/input.c`. |
+| ZT-071 | 🟠 | search | **Fixed** — `n` found the same match again. `src/tui/search.c`. |
+| ZT-072 | 🟠 | tui | **Fixed** — Resizing, closing a popup or most `Ctrl+A` commands left the screen blank until new data arrived. `src/tui/hud.c`. |
+| ZT-073 | 🟠 | security | **Fixed** — The `/tmp/zyterm.trace` switch and the `/tmp` clipboard fallback followed links another local user could plant. `src/core/core.c`, `src/proto/osc.c`. |
+| ZT-074 | 🟠 | sessions | **Fixed** — An attached client never saw device output, and lost part of large pastes. Output is now relayed; the socket is removed on exit. `src/net/session.c`. |
+| ZT-075 | 🟠 | latency | **Fixed** — HTTP, filter, metrics and session traffic waited for the 500 ms timer, and input piped to stdin was discarded when the pipe closed. `src/loop/runtime.c`. |
+| ZT-076 | 🟠 | capture | **Fixed** — `--dump --threaded` had two readers competing for the same bytes. `--dump` now ignores options it cannot serve and says so. `src/main.c`. |
+| ZT-077 | 🟠 | data loss | **Fixed** — Renaming a log overwrote an existing file, and a second rename in one session failed. `src/loop/input.c`. |
 
 ### 2026-07 wave — v1.4.0 re-review (ZT-030 … ZT-049)
 
@@ -143,4 +181,4 @@ don't-regress rule in [INVARIANTS.md](../invariants/INVARIANTS.md):
 - **F — Advertised-but-dead code** (ZT-008, ZT-019, ZT-023): the fuzzy finder is wired and bounded;
   the OSC 8 rewrite + its inert toggle were removed (2026-07-04) → [STATUS.md](STATUS.md).
 
-_Last updated: 2026-07-04 — ZT-030 … ZT-049 recorded, fixed, and merged to `main`; the 2026-06 Resolved set is unchanged._
+_Last updated: 2026-12-31 — ZT-051 … ZT-077 fixed; ZT-078 and ZT-079 open._
