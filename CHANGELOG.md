@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] — 2027-01-01
+
 Full source audit: **27 defects** fixed (ZT-051 … ZT-077, see
 [KNOWN_ISSUES](docs/tracking/KNOWN_ISSUES.md)).
 
