@@ -180,7 +180,7 @@ void flush_line(zt_ctx *c) {
 
     int watch_idx = watch_match(c, content, content_len);
 
-    if (c->tui.sb_offset == 0 && !c->tui.popup_active) {
+    if (c->tui.sb_offset == 0 && !c->tui.popup_active && !c->tui.full) {
         emit_colored_line(c, c->log.line, c->log.line_len);
         if (watch_idx && c->log.watch_beep) ob_cstr("\007");
         ob_cstr("\r\n");
@@ -388,7 +388,7 @@ void render_rx(zt_ctx *c, const unsigned char *buf, size_t n) {
 
     /* when popup is on-screen: still count bytes + push to scrollback
      * (via flush_line), but suppress screen writes so popup stays on top */
-    bool live = (c->tui.sb_offset == 0 && !c->tui.popup_active);
+    bool live = (c->tui.sb_offset == 0 && !c->tui.popup_active && !c->tui.full);
     if (live) ob_cstr("\0338");
 
     if (c->log.hex_mode) {
@@ -517,7 +517,7 @@ void render_end_line(zt_ctx *c) {
     if (c->core.paused || c->log.hex_mode) return;
     if (c->proto.utf8_len) utf8_abort(c);
     if (c->log.line_len == 0) return;
-    bool live = (c->tui.sb_offset == 0 && !c->tui.popup_active);
+    bool live = (c->tui.sb_offset == 0 && !c->tui.popup_active && !c->tui.full);
     if (live) ob_cstr("\0338");
     flush_line(c);
     if (live) ob_cstr("\0337");

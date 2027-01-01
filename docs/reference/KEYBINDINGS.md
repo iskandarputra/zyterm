@@ -37,6 +37,8 @@ called out explicitly.
 | `c` `C` | **Clear the screen** | Resets the line/hex state and re-lays-out (`input.c:112`). **`c` clears — it is not a color toggle.** |
 | `b` `B` | Send a serial BREAK | `tcsendbreak` (`input.c:118`). Refused while disconnected. |
 | `w` `W` | DTR and RTS | Opens a dialog with the live line states. `d` / `r` switch DTR / RTS, `D` / `R` pulse them for 100 ms, `Esc` closes. A switched line stays that way after a reconnect. RTS has no key while RTS/CTS flow control or `--rs485` controls it. |
+| `v` | Full-screen mode | For `vi`, `top`, menus. The device gets the whole window and every key. `Ctrl+A v` returns, `Ctrl+A Ctrl+A` sends one Ctrl+A, `Ctrl+A V` sends the window size, and any other command returns first. Strings such as clipboard and title codes stay blocked ([ADR-0011](../decisions/0011-full-screen-mode.md)). |
+| `V` | Send the window size | Types `stty rows R cols C` and Enter into the board's shell. Needed once after login, because a serial line does not carry the size. |
 | `u` | Send a file | Asks for the path (`Tab` completes), then the protocol: `y` YMODEM, `x` XMODEM, `z` ZMODEM. `Esc` cancels at any point, also during the transfer. Other keys are ignored while it runs. |
 | `U` | Receive a file | The same. The path is a directory (`Enter` alone = the current one), or for XMODEM the new file's name. |
 | `a` | **Send literal `0x01` to the device** | `direct_send(0x01)` (`input.c:125`). This is how you transmit a Ctrl+A byte. **`a` is not autobaud.** |
@@ -69,7 +71,7 @@ called out explicitly.
 ### While disconnected
 
 During a disconnect/reconnect dialog, command mode still works but keys that
-need a serial fd are refused with a flash message: `a`, `A`, `b`, `B`, `w`, `u`, `U`
+need a serial fd are refused with a flash message: `a`, `A`, `b`, `B`, `w`, `u`, `U`, `v`, `V`
 (`input.c:50-58`). `r`/`R` nudges the wait loop; everything else (scroll,
 search, copy, settings, log toggle, help) stays available so you can review and
 copy what was on screen before the unplug.

@@ -52,6 +52,10 @@ int  search_scrollback(zt_ctx *c, int dir);
 /** Does @p line contain @p query? Case counts only if the query has a capital. */
 bool search_match(const char *line, const char *query);
 void draw_lines_dialog(zt_ctx *c);
+/* tui/fullscreen.c: the device draws on the operator's terminal (ADR-0011). */
+void fullscreen_enter(zt_ctx *c);
+void fullscreen_leave(zt_ctx *c);
+void fullscreen_rx(zt_ctx *c, const unsigned char *buf, size_t n);
 void draw_xfer_bar(zt_ctx *c);    /**< "send ›": the path prompt.              */
 void draw_xfer_dialog(zt_ctx *c); /**< Which protocol?                         */
 void draw_xfer_progress(zt_ctx *c, double elapsed);

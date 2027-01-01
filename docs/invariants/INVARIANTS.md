@@ -303,7 +303,7 @@ or drive OSC 52 clipboard writes. Device RX is **untrusted** (see
 [ADR-0008](../decisions/0008-device-rx-escape-default-deny.md) and
 [ADR-0009](../decisions/0009-device-rx-sgr-only-filter.md)). The rule: **a device must not be able
 to inject any escape sequence other than colour (SGR) into the operator's terminal** unless the
-operator explicitly opted into raw passthrough.
+operator explicitly switched on raw passthrough or full-screen mode.
 
 - **Device RX is filtered before it reaches the operator terminal.** `render_rx` runs one of three
   modes: STRICT neutralizes *every* escape; SGR_FILTER (the default) passes only well-formed SGR and
@@ -332,6 +332,15 @@ operator explicitly opted into raw passthrough.
   it is the deliberate, surfaced choice for a trusted device. `--no-sgr` selects STRICT.
   - `where`: `src/zt_ctx.h` proto struct (`sgr_passthrough`, `sgr` parser, `passthrough`);
     default set in `src/main.c`; RAW toggled by `Ctrl+A G` (`src/loop/input.c`).
+
+- **Full-screen mode passes only what `screen_filter` allows** ([ADR-0011](../decisions/0011-full-screen-mode.md)).
+  It is an allow-list: strings (OSC, DCS, APC, PM, SOS, `ESC k`), window operations, `CSI 3 J` and
+  keyboard-encoding modes never pass, and sequences are checked as a whole before they are written.
+  While `tui.full` is set nothing else may write to the screen. A mode added to the allow-list must
+  also be undone in `ZT_SCREEN_RESET` (`core.h`), which leaving and crash clean-up both send. The
+  device can never switch the mode on.
+  - `where`: `src/proto/screen_filter.c`, `src/tui/fullscreen.c`; checked by
+    `tests/unit/test_fullscreen.c` and `tests/fuzz/fuzz_screen.c`.
 
 - **All terminal output goes through the output buffer (`ob_*`), flushed once per frame.** Direct
   `write(STDOUT_FILENO, …)` is reserved for the bounded emergency cleanup string in the crash

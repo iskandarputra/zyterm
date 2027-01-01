@@ -81,6 +81,45 @@ static void handle_lines_key(zt_ctx *c, unsigned char k) {
     draw_lines_dialog(c);
 }
 
+/* A serial line carries no window size, so type it into the board's shell. Only
+ * ever on request: at a login or boot prompt it would be garbage. */
+static void send_window_size(zt_ctx *c) {
+    char cmd[64];
+    query_winsize(c);
+    int n = snprintf(cmd, sizeof cmd, "stty rows %d cols %d\r", c->tui.rows, c->tui.cols);
+    direct_send(c, (const unsigned char *)cmd, (size_t)n);
+    set_flash(c, "told the board: %d rows, %d columns", c->tui.rows, c->tui.cols);
+}
+
+/* Keys in full-screen mode. Everything goes to the device as typed, except what
+ * follows Ctrl+A: Ctrl+A or a sends one, v, Esc or Enter returns, V sends the
+ * window size and stays. Any other command returns first, as it needs the screen. */
+static void fullscreen_keys(zt_ctx *c, const unsigned char *buf, size_t n) {
+    while (n > 0 && c->tui.full) {
+        if (!c->tui.full_prefix) {
+            const unsigned char *a = memchr(buf, 0x01, n);
+            size_t               k = a ? (size_t)(a - buf) : n;
+            direct_send(c, buf, k);
+            c->tui.full_prefix = a != NULL;
+            buf += k + (a != NULL);
+            n -= k + (a != NULL);
+            continue;
+        }
+        unsigned char k    = *buf++;
+        c->tui.full_prefix = false;
+        n--;
+        if (k == 0x01 || k == 'a') {
+            direct_send(c, (const unsigned char *)"\x01", 1);
+        } else if (k == 'V') {
+            send_window_size(c);
+        } else {
+            fullscreen_leave(c);
+            if (k != 'v' && k != 0x1B && k != '\r') handle_cmd_key(c, k);
+        }
+    }
+    if (n > 0) handle_stdin_chunk(c, buf, n);
+}
+
 void handle_cmd_key(zt_ctx *c, unsigned char k) {
     c->tui.command_mode = false;
     /* While disconnected, refuse only keys that would talk to a serial
@@ -97,6 +136,8 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         case 'W': /* DTR/RTS */
         case 'u':
         case 'U': /* file transfer */
+        case 'v':
+        case 'V': /* full screen, window size */
             set_flash(c, "no device \xe2\x80\x94 Ctrl+A r to retry, Ctrl+A x to quit");
             c->tui.popup_active = false;
             return;
@@ -181,6 +222,11 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         draw_input(c); /* the prompt still says "command" */
         draw_lines_dialog(c);
         return;
+    case 'v':
+        apply_layout(c); /* wipes the command menu */
+        fullscreen_enter(c);
+        return;
+    case 'V': send_window_size(c); break;
     case 'u': xfer_prompt(c, true); return;
     case 'U': xfer_prompt(c, false); return;
     case 'a': {
@@ -1232,6 +1278,10 @@ void handle_stdin_chunk(zt_ctx *c, const unsigned char *buf, size_t n) {
      * unfinished tail for the next call; acting on only the first sequence of a
      * chunk lost the rest (ZT-070). */
     while (n > 0) {
+        if (c->tui.full) { /* the key before this one switched it on */
+            fullscreen_keys(c, buf, n);
+            return;
+        }
         size_t pend = c->tui.key_pend_len;
         if (pend > 0) {
             size_t         room = sizeof c->tui.key_pend - pend;

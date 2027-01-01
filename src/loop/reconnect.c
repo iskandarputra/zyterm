@@ -110,6 +110,9 @@ void run_reconnect_loop(zt_ctx *c) {
     /* On a cold start the link never existed, so a DISCONNECT event would be
      * spurious — the matching CONNECT fires below on first successful open. */
     if (!c->tui.never_connected) hooks_on_event(c, ZT_HOOK_EVENT_DISCONNECT);
+    /* The dialog needs the screen. The mode comes back with the device. */
+    bool was_full = c->tui.full;
+    fullscreen_leave(c);
     /* Dismiss command mode + scrollbar drag; we will own the popup state. */
     c->tui.command_mode = false;
     c->tui.lines_mode   = false;
@@ -215,6 +218,7 @@ void run_reconnect_loop(zt_ctx *c) {
             c->tui.never_connected = false;
             c->tui.ui_dirty        = true;
             hooks_on_event(c, ZT_HOOK_EVENT_CONNECT);
+            if (was_full) fullscreen_enter(c);
             return;
         }
     }

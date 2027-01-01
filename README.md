@@ -45,7 +45,7 @@ is the `main` branch; the [changelog](CHANGELOG.md) says what is not released ye
 
 |                                                 | minicom 2.10 | picocom 3.1  | screen 4.9.1 |   tio 3.9    | zyterm main  |
 | ----------------------------------------------- | :----------: | :----------: | :----------: | :----------: | :----------: |
-| Full-screen programs on the board (`vi`, menus) |      ✓       |      ✓       |      ✓       |      ✓       |      ·       |
+| Full-screen programs on the board (`vi`, menus) |      ✓       |      ✓       |      ✓       |      ✓       |      ✓       |
 | In your distro's repositories                   |      ✓       |      ✓       |      ✓       |      ✓       |      —       |
 | Packaged for macOS (Homebrew)                   |      ✓       |      ✓       |      ✓       |      ✓       |      —       |
 | Scripting, to automate a session                |      ✓       |      ·       |      ·       |      ✓       |      ·       |
@@ -69,9 +69,8 @@ is the `main` branch; the [changelog](CHANGELOG.md) says what is not released ye
 
 Notes on the close calls:
 
-- **Full-screen programs** — the others let the device draw the whole screen. zyterm
-  neutralizes those escapes by policy ([INVARIANTS §6](docs/invariants/INVARIANTS.md)).
-  Raw passthrough (`Ctrl+A G`) forwards them, but line by line and under the status bar.
+- **Full-screen programs** — zyterm does this on request (`Ctrl+A v`), like the others but with clipboard,
+  title and window codes blocked. In the normal view it shows such codes as text.
 - **Closing the terminal** — only `screen` keeps the session alive. `--detach` lets a second
   terminal join, but the session ends with the first one. `tio --socket` is equivalent.
 - **Reconnect** — on by default in `minicom` and `tio` too. `minicom` waits for the same device

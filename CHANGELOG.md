@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--dtr`, `--rts` and `Ctrl+A w` set or pulse the DTR and RTS lines. The choice survives a reconnect.
 - `--rs485` turns on the kernel's RS-485 mode and names any option the driver ignores. Not yet tried
   on real hardware.
+- Full-screen mode (`Ctrl+A v`, `--fullscreen`) for `vi`, `top` and menus on the board. `Ctrl+A V`
+  sends the window size. Clipboard, title and window codes stay blocked (ADR-0011).
 - Sending and receiving files: `Ctrl+A u` and `Ctrl+A U`, or `--send`, `--receive` and `--protocol`.
   XMODEM and YMODEM are built in, ZMODEM uses `lrzsz`. Transfers work over `telnet://`, show progress
   and can be cancelled (ZT-078).

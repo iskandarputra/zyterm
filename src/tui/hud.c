@@ -424,9 +424,10 @@ void draw_rule(zt_ctx *c) {
 
 void apply_layout(zt_ctx *c) {
     char buf[96];
-    int  top = zt_body_top(c);
-    int  n = snprintf(buf, sizeof buf, "\033[?2026h\033[?25h\033[2J\033[%d;%dr\033[%d;1H\0337",
-                      top, c->tui.rows - 1, top);
+    if (c->tui.full) return; /* the device owns the screen */
+    int top = zt_body_top(c);
+    int n   = snprintf(buf, sizeof buf, "\033[?2026h\033[?25h\033[2J\033[%d;%dr\033[%d;1H\0337",
+                       top, c->tui.rows - 1, top);
     if (n > 0) ob_write(buf, (size_t)n);
     draw_rule(c);
     c->tui.dialog_h = 0;
