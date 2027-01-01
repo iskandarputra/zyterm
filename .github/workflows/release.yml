@@ -17,6 +17,9 @@ jobs:
   package:
     name: Package ${{ matrix.arch }} .deb
     runs-on: ${{ matrix.runner }}
+    # A binary needs at least the glibc it was built with. Building on the runner
+    # itself made 1.6.0 unusable on Ubuntu 24.04 (ZT-091).
+    container: ubuntu:22.04
     strategy:
       fail-fast: false
       matrix:
@@ -33,8 +36,8 @@ jobs:
 
       - name: Install build deps
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential dpkg-dev
+          apt-get update
+          apt-get install -y build-essential dpkg-dev
 
       - name: Verify tag matches ZT_VERSION
         run: |
@@ -54,6 +57,12 @@ jobs:
 
       - name: Build .deb
         run: ./build.sh deb
+
+      - name: Runs on older systems
+        run: |
+          need="$(objdump -T zyterm | grep -oP 'GLIBC_\K[0-9.]+' | sort -V | tail -1)"
+          echo "needs glibc $need"
+          [ "$(printf '%s\n' "$need" 2.35 | sort -V | tail -1)" = 2.35 ] || exit 1
 
       - name: Upload artifact
         uses: actions/upload-artifact@v6

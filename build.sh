@@ -125,6 +125,10 @@ cmd_deb() {
     local installed_size
     installed_size=$(du -sk "${deb_root}/usr" | cut -f1)
 
+    # The oldest glibc this binary runs on, so that dpkg refuses older systems.
+    local glibc
+    glibc="$(objdump -T zyterm | grep -oP 'GLIBC_\K[0-9.]+' | sort -V | tail -1)"
+
     # Generate control file
     cat > "${deb_root}/DEBIAN/control" <<EOF
 Package: zyterm
@@ -132,7 +136,7 @@ Version: ${version}
 Architecture: ${arch}
 Maintainer: Iskandar Putra <iskandar@users.noreply.github.com>
 Installed-Size: ${installed_size}
-Depends: libc6
+Depends: libc6 (>= ${glibc})
 Description: Zero-dependency high-performance serial terminal
  A friendly serial terminal for talking to microcontrollers and embedded
  boards. Features scrollback, search, log capture, hex view, watch-pattern

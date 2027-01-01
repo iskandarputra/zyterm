@@ -2,12 +2,12 @@
 
 [![CI](https://github.com/iskandarputra/zyterm/actions/workflows/ci.yml/badge.svg)](https://github.com/iskandarputra/zyterm/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.6.0-green.svg)](https://github.com/iskandarputra/zyterm/releases)
+[![Version](https://img.shields.io/badge/version-1.7.0-green.svg)](https://github.com/iskandarputra/zyterm/releases)
 
 > A simple serial terminal for people who work with hardware every day.
 
 <div align="center">
-  <img src="docs/assets/zyterm-demo.gif" alt="zyterm showing a board's boot log, the settings menu, a lost link and the reconnect" width="100%">
+  <img src="docs/assets/zyterm-demo.gif" alt="zyterm showing a board's boot log, the settings, a lost link and the reconnect, a search, and a file being sent" width="100%">
 </div>
 
 ```sh
@@ -25,8 +25,8 @@ That's pretty much it. You get a live HUD, scrollback, and search out of the box
 use `tio` for everyday serial work, or `screen` for sessions that must outlive your terminal.
 
 zyterm puts a few things in one place: scrollback you can search, an input line the device can't
-print over, framing and CRC decoders, JSONL logs, a browser bridge, and a render path that treats
-device bytes as untrusted.
+print over, file transfer, scripts, sessions that keep running, protocol decoders, a browser view, and
+a render path that treats device bytes as untrusted.
 
 What you get:
 
@@ -35,15 +35,18 @@ What you get:
 - **Live status bar** — Device, speed, throughput and a sparkline. Bytes lost by the `--threaded` reader are counted here rather than swallowed. On a narrow terminal the least important items make room.
 - **Calm colours** — One accent colour, and amber or red only when something needs attention. `--theme light` and `--theme mono` are there too, and `NO_COLOR` is respected.
 - **Survives USB unplug** — Scrollback, search and copy keep working while the link is down. Reconnect restores the live tail without moving your view.
+- **Sessions that keep running** — Start with `--detach NAME`, close the window or lose SSH, and come back with `--attach NAME`, history included.
+- **Files and scripts** — XMODEM and YMODEM are built in, ZMODEM uses `lrzsz`. [Scripts](docs/reference/SCRIPTING.md) send, wait for an answer and decide, also in CI.
+- **Full-screen programs** — `Ctrl+A v` gives `vi`, `top` or a boot menu the whole window.
+- **More than a UART** — [CAN](docs/guide/can.md) through slcan adapters, text from a chip's [SWO pin](docs/guide/debug-probes.md), and [recording for Wireshark](docs/guide/wireshark.md). CAN, SWO and RS-485 are tested with simulated devices only, not yet on hardware.
 - **Single C binary** — libc is the only runtime dependency. Linux is the supported target. macOS is a [beta](docs/decisions/0014-macos-beta.md): built and tested in CI, not yet with real adapters.
 
 ### How it compares
 
 Checked against each tool's manual and source at the version named. Doubtful cells
-were tested by running the Ubuntu packages on simulated ports (2027-01-01). The zyterm column
-is the `main` branch; the [changelog](CHANGELOG.md) says what is not released yet.
+were tested by running the Ubuntu packages on simulated ports (2027-01-01).
 
-|                                                 | minicom 2.10 | picocom 3.1  | screen 4.9.1 |   tio 3.9    | zyterm main  |
+|                                                 | minicom 2.10 | picocom 3.1  | screen 4.9.1 |   tio 3.9    | zyterm 1.7.0 |
 | ----------------------------------------------- | :----------: | :----------: | :----------: | :----------: | :----------: |
 | Full-screen programs on the board (`vi`, menus) |      ✓       |      ✓       |      ✓       |      ✓       |      ✓       |
 | In your distro's repositories                   |      ✓       |      ✓       |      ✓       |      ✓       |      —       |
@@ -64,8 +67,8 @@ is the `main` branch; the [changelog](CHANGELOG.md) says what is not released ye
 | Packet decoders (COBS / SLIP / HDLC) + CRC      |      —       |      —       |      —       |      —       |      ✓       |
 | JSON logs                                       |      —       |      —       |      —       |      —       |      ✓       |
 | CAN bus view, through an slcan adapter          |      —       |      —       |      —       |      —       |      ✓       |
-| Text from a chip's SWO debug pin                  |      —       |      —       |      —       |      —       |      ✓       |
-| Recording for Wireshark, both directions          |      —       |      —       |      —       |      —       |      ✓       |
+| Text from a chip's SWO debug pin                |      —       |      —       |      —       |      —       |      ✓       |
+| Recording for Wireshark, both directions        |      —       |      —       |      —       |      —       |      ✓       |
 | View in a web browser                           |      —       |      —       |      —       |      —       |      ✓       |
 
 ✓ yes · partly, or via an external tool — no
@@ -120,6 +123,11 @@ Most things are behind `Ctrl+A`. Press it to open the command menu, or use these
 | `Ctrl+A` then `r`       | Force reconnect                |
 | `PgUp` / `PgDn`         | Scroll through history         |
 | `Ctrl+A` then `c`       | Clear the screen               |
+| `Ctrl+A` then `u` / `U` | Send / receive a file          |
+| `Ctrl+A` then `v`       | Full-screen mode, on and off   |
+| `Ctrl+A` then `w`       | Set or pulse DTR and RTS       |
+| `Ctrl+A` then `z`       | Run or stop a script           |
+| `Ctrl+A` then `d`       | Leave a background session     |
 
 There's more — F-key macros, hex view, bookmarks, framing decoders — and you can discover those at your own pace via `Ctrl+A ?` or in the [getting-started guide](docs/guide/getting-started.md). The full key catalogue lives in [docs/reference/KEYBINDINGS.md](docs/reference/KEYBINDINGS.md).
 
@@ -135,6 +143,27 @@ Highlight error lines so they stand out:
 
 ```sh
 ./zyterm /dev/ttyUSB0 --watch ERROR --watch panic
+```
+
+Keep a session running in the background, and come back to it later:
+
+```sh
+./zyterm --detach myboard /dev/ttyUSB0
+./zyterm --attach myboard
+```
+
+Send a file, or run a script and get its exit status:
+
+```sh
+./zyterm /dev/ttyUSB0 --send firmware.bin
+./zyterm /dev/ttyUSB0 --script test.zs --dump 60
+```
+
+Show a CAN bus, or record both directions for Wireshark:
+
+```sh
+./zyterm --can 500k /dev/ttyACM0
+./zyterm /dev/ttyUSB0 --pcapng bus.pcapng
 ```
 
 Replay a saved log:
@@ -190,6 +219,8 @@ The docs live under [`docs/`](docs/README.md) and are organized by kind — refe
 | [Getting started](docs/guide/getting-started.md)     | Your first session, step by step                |
 | [CLI reference](docs/reference/CLI.md)               | Every command-line flag, verified against `src` |
 | [Keybindings](docs/reference/KEYBINDINGS.md)         | The full in-app key catalogue                   |
+| [Scripting](docs/reference/SCRIPTING.md)             | Commands and examples for scripts               |
+| [Guides](docs/guide/README.md)                       | CAN, Wireshark, debug probes, logging and more  |
 | [Architecture](docs/reference/ARCHITECTURE.md)       | How the codebase is organized                   |
 | [Contributing](CONTRIBUTING.md)                      | How to send patches, style rules, testing       |
 | [Security](SECURITY.md)                              | Trust boundaries and how to report issues       |
