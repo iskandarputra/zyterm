@@ -1,8 +1,8 @@
 class Zyterm < Formula
   desc "Serial terminal with scripts, sessions and file transfer"
   homepage "https://github.com/iskandarputra/zyterm"
-  url "https://github.com/iskandarputra/zyterm/archive/refs/tags/v1.7.0.tar.gz"
-  sha256 "775493b7a1a3cfa8042fac38cd61a03cfb97f763f253317313790b3634650a12"
+  url "https://github.com/iskandarputra/zyterm/archive/refs/tags/v1.8.0.tar.gz"
+  sha256 "968be5b3f43a4e6fb05e014733c2f3aba81f50229289a19b18ce178bbe293427"
   license "MIT"
 
   def install
