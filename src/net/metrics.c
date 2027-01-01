@@ -33,13 +33,6 @@
 /* ZT-028 / ZT-024 (INVARIANTS §7): the metrics socket is a local-IPC trust
  * boundary. Reject any peer whose uid differs from ours — defence in depth on
  * top of the 0600 socket perms, and the real guarantee under a loose umask. */
-static bool metrics_peer_is_self(int fd) {
-    struct ucred cr;
-    socklen_t    len = sizeof cr;
-    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cr, &len) != 0) return false;
-    return cr.uid == geteuid();
-}
-
 /* Make way for a UNIX socket at @p path: remove a stale socket, but nothing
  * else. Unlinking whatever was there deleted the user's file when a path was
  * mistyped, and a path longer than sun_path was bound truncated while the full
@@ -61,7 +54,7 @@ int zt_unix_path_prepare(const char *path) {
 int metrics_start(zt_ctx *c, const char *path) {
     if (!c || !path || c->net.metrics_fd >= 0) return -1;
     if (zt_unix_path_prepare(path) != 0) return -1;
-    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    int fd = zt_socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return -1;
     struct sockaddr_un addr = {0};
     addr.sun_family         = AF_UNIX;
@@ -144,13 +137,13 @@ void metrics_tick(zt_ctx *c) {
         /* ZT-024 (INVARIANTS §3): SOCK_NONBLOCK so a non-draining scraper can
          * never stall the loop — write_snapshot()'s zt_write_all() returns on
          * EAGAIN and we just drop the client. */
-        int cfd = accept4(c->net.metrics_fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+        int cfd = zt_accept(c->net.metrics_fd);
         if (cfd < 0) {
             if (errno == EAGAIN || errno == EWOULDBLOCK) break;
             if (errno == EINTR) continue;
             break;
         }
-        if (!metrics_peer_is_self(cfd)) { /* ZT-028 */
+        if (!zt_peer_is_self(cfd)) { /* ZT-028 */
             close(cfd);
             continue;
         }

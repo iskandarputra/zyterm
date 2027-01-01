@@ -46,7 +46,7 @@ int autobaud_probe(zt_ctx *c) {
         unsigned char buf[1024];
         size_t        total = 0, printable = 0;
         for (int t = 0; t < 3; t++) {
-            if (poll(&p, 1, 100) > 0) {
+            if (zt_poll(&p, 1, 100) > 0) {
                 ssize_t n = read(fd, buf, sizeof buf);
                 for (ssize_t j = 0; j < n; j++) {
                     total++;

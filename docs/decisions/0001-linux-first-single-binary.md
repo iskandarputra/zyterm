@@ -1,6 +1,6 @@
 # ADR-0001: Linux-first, single self-contained binary
 
-- **Status:** accepted
+- **Status:** accepted; the Linux-only platform rule is superseded by [ADR-0014](0014-macos-beta.md)
 - **Date:** 2026-06-03
 
 ## Context

@@ -247,7 +247,7 @@ static void usage(const char *a0) {
     fprintf(fp, "%sPROFILES%s\n", HEAD, RST);
     help_row(fp, tty, NULL, "--profile", "<name>",
              "load ~/.config/zyterm/<name>.conf at startup");
-    help_cont(fp, tty, "auto-reloads on edit (Linux inotify)");
+    help_cont(fp, tty, "reloads when the file is edited");
     help_row(fp, tty, NULL, "--profile-save", "<name>",
              "snapshot current settings to that profile and exit");
     fputc('\n', fp);
@@ -787,6 +787,9 @@ int zyterm_main(int argc, char **argv) {
             break;
         case OPT_PORT_GLOB: c.serial.port_glob = optarg; break;
         case OPT_MATCH_VID_PID: {
+#if !defined(__linux__)
+            zt_die("zyterm: --match-vid-pid needs Linux; use --port-glob");
+#endif
             /* format: VVVV:PPPP, hex (e.g. 0403:6001 = FT232R) */
             char *colon = strchr(optarg, ':');
             if (!colon) zt_die("zyterm: --match-vid-pid must be VVVV:PPPP (hex)");

@@ -75,13 +75,15 @@ int profile_save(zt_ctx *c, const char *name);
 void zt_profile_path(const char *name, char *out, size_t cap);
 
 /* ── ext/profile_watch.c ───────────────────────────────────────────────── */
-/** Begin watching @p name's profile file (Linux inotify). Subsequent
+/** Begin watching @p name's profile file. Subsequent
  *  edits trigger a re-load of runtime-safe keys. Returns 0 on success,
  *  -1 if inotify is unavailable or the path can't be derived. */
 int profile_watch_start(zt_ctx *c, const char *name);
 /** Drain any pending inotify events; debounces and applies a re-load
  *  when the watched profile changes. Cheap no-op when inactive. */
 void profile_watch_tick(zt_ctx *c);
+/** Descriptor to poll, -1 when there is none. */
+int profile_watch_fd(const zt_ctx *c);
 /** Milliseconds until a debounced reload is due, -1 when none is pending. */
 int profile_watch_due_ms(const zt_ctx *c);
 /** Stop watching and release inotify resources. */

@@ -108,7 +108,7 @@ void session_ready(zt_ctx *c) {
 
 int session_background(zt_ctx *c, bool headless, int *rc) {
     int sp[2];
-    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sp) != 0) return -1;
+    if (zt_socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, sp) != 0) return -1;
     viewer_term t;
     if (!headless) viewer_term_save(&t);
     fflush(NULL);
@@ -181,7 +181,7 @@ int session_view(int sock, const char *name, const viewer_term *t) {
             asked = true; /* killed, or the window closed: the session stays */
             tell(sock, 'D');
         }
-        int r = poll(&p, 1, asked ? 1000 : 500);
+        int r = zt_poll(&p, 1, asked ? 1000 : 500);
         if (r == 0 && asked) break;
         if (r <= 0) continue;
         ssize_t n = recv(sock, &m, 1, 0);

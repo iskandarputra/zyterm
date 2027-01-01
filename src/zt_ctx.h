@@ -557,6 +557,9 @@ typedef struct zt_ctx {
         char            profile_basename[256];
         struct timespec profile_event_at;
         bool            profile_reload_pending;
+        /* Without inotify: the file as last seen. */
+        struct timespec    profile_mtime;
+        unsigned long long profile_ino;
 
         /* event hooks (--on-match / --on-connect / --on-disconnect).
          * Opaque to ctx consumers; managed entirely by ext/hooks.c. */

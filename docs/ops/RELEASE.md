@@ -85,9 +85,9 @@ The sanitizer build is `-O1 -g -fsanitize=address,undefined -fno-omit-frame-poin
 sets `ZT_CI_STEP_TIMEOUT=600` as a belt-and-braces kill for any subprocess that runs over ten
 minutes (`ci.yml:27-29`).
 
-CI is Linux-only by design: zyterm targets Linux serial surfaces (termios2 custom baud,
-inotify, `/sys/class/tty` VID/PID discovery) and ships no macOS binaries
-([ADR-0001](../decisions/0001-linux-first-single-binary.md)).
+macOS is built and tested too, normal and with sanitizers ([ADR-0014](../decisions/0014-macos-beta.md)).
+The `package` jobs build, install and run the recipes in [`packaging/`](../../packaging/) from the
+current source.
 
 ## Building a `.deb` locally
 
@@ -158,6 +158,42 @@ in `#if defined(__linux__) && defined(__GLIBC__)` and only emits the `.symver` w
 **What it buys you:** a release binary that runs on materially older glibc (down to the per-arch
 base) with no recompilation, while keeping the one-binary, libc-only deploy story intact.
 
+## Package channels
+
+Recipes are in [`packaging/`](../../packaging/). **None is published yet.** They need accounts that
+belong to the maintainer, and a release that contains what they describe. After each release:
+
+```sh
+packaging/update.sh 1.7.0     # version and checksum of the GitHub tarball, in all three
+```
+
+**Homebrew tap** (once: create a public repository named `homebrew-zyterm`):
+
+```sh
+cp packaging/homebrew/zyterm.rb ../homebrew-zyterm/Formula/    # commit and push there
+```
+
+Users then run `brew install iskandarputra/zyterm/zyterm`. Homebrew's main list wants a project to be
+well known first; for your own project that is 225 stars, or 90 forks or watchers.
+
+**AUR** (once: an account at aur.archlinux.org with an SSH key, then
+`git clone ssh://aur@aur.archlinux.org/zyterm.git`):
+
+```sh
+cp packaging/aur/PKGBUILD ../aur-zyterm/ && cd ../aur-zyterm
+makepkg --printsrcinfo > .SRCINFO                              # commit both and push
+```
+
+**Debian** (the slow one, a person has to agree to it):
+
+1. Put a real address into `Maintainer` in `packaging/debian/control` and into `changelog`.
+2. File an "intent to package" bug: `reportbug wnpp`, type ITP. Put its number into `changelog` in place
+   of `#nnnnnn`.
+3. Copy `packaging/debian` to `debian/` in the unpacked release tarball, run `debuild -S`, and upload the
+   result to mentors.debian.net.
+4. Ask for a sponsor with an RFS bug against `sponsorship-requests`. After the upload, new packages wait
+   for a review. Ubuntu takes the package from Debian.
+
 ## Open gaps
 
 These are tracked release hardening items, not implemented. Do not describe them as done. See
@@ -177,4 +213,4 @@ These are tracked release hardening items, not implemented. Do not describe them
 
 ---
 
-_Last updated: 2026-06-03._
+_Last updated: 2027-01-01._

@@ -1,6 +1,6 @@
 # zyterm user guide
 
-zyterm is a single-binary Linux serial-terminal emulator. These pages are
+zyterm is a single-binary serial-terminal emulator for Linux, with a macOS beta. These pages are
 task-oriented: each one walks you through doing something real, then points at
 the reference catalogues when you need the exhaustive list. For "why is it built
 this way" see the [decisions](../decisions/README.md); for "how it works inside"

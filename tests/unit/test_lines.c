@@ -7,6 +7,12 @@
  * @copyright Copyright (c) 2026 Iskandar Putra. All rights reserved.
  * @license MIT — see LICENSE for details.
  */
+#if !defined(__linux__)
+/* RS-485 and the ioctl() replacement below exist on Linux only. */
+int main(void) {
+    return 0;
+}
+#else
 #include "zt_ctx.h"
 #include "zyterm/internal/loop.h"
 
@@ -33,11 +39,11 @@ static int g_pass, g_fail;
 #define SECTION(name) fprintf(stderr, "\n=== %s ===\n", (name))
 
 /* ---- the driver model ---- */
-#define PORT 777 /* never a real fd */
+#define PORT          777 /* never a real fd */
 static int                 g_modem, g_sets;
 static char                g_trace[64]; /* +D -D +R -R in order */
 static struct serial_rs485 g_rs;
-static uint32_t            g_rs_can = ~0u; /* flags the driver supports */
+static uint32_t            g_rs_can    = ~0u; /* flags the driver supports */
 static bool                g_has_rs485 = true, g_has_modem = true;
 
 int                        ioctl(int fd, unsigned long req, ...) {
@@ -109,7 +115,8 @@ static void test_startup(void) {
     g_modem = g_sets = 0;
     ASSERT(serial_apply_lines(&c, why, sizeof why) == 0 && g_sets == 1, "RTS left to RTS/CTS");
     g_has_modem = false;
-    ASSERT(serial_apply_lines(&c, why, sizeof why) == -1 && strstr(why, "DTR"), "error is told");
+    ASSERT(serial_apply_lines(&c, why, sizeof why) == -1 && strstr(why, "DTR"),
+           "error is told");
     c.serial.is_socket = true;
     ASSERT(serial_apply_lines(&c, why, sizeof why) == 0, "nothing to do on a socket");
 }
@@ -176,8 +183,12 @@ static void test_rs485(void) {
     ASSERT(serial_apply_lines(&c, why, sizeof why) == -1 && strstr(why, "no RS-485 support"),
            "driver without RS-485");
 
-    static const char *const bad[] = {"x",        "delay-before=",     "delay-after=-1",
-                                      "delay-after=9999", "rts-on-send,y", "delay-before=1x"};
+    static const char *const bad[] = {"x",
+                                      "delay-before=",
+                                      "delay-after=-1",
+                                      "delay-after=9999",
+                                      "rts-on-send,y",
+                                      "delay-before=1x"};
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
         ASSERT(rs485_parse(&c, bad[i]) != NULL, bad[i]);
 }
@@ -190,3 +201,4 @@ int main(void) {
     fprintf(stderr, "\n%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
+#endif

@@ -78,7 +78,7 @@ int http_write_all(int fd, const void *buf, size_t n) {
         if (errno == EINTR) continue;
         if (errno != EAGAIN && errno != EWOULDBLOCK) return -1;
         struct pollfd pf = {.fd = fd, .events = POLLOUT};
-        int           pr = poll(&pf, 1, 250);
+        int           pr = zt_poll(&pf, 1, 250);
         if (pr < 0) {
             if (errno == EINTR) continue;
             return -1;
@@ -115,7 +115,7 @@ int http_start(zt_ctx *c, int port) {
     if (!c || c->net.http_fd >= 0) return -1;
     for (int i = 0; i < HC_MAX; i++)
         g_conn[i].fd = -1;
-    int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    int fd = zt_socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return -1;
     int one = 1;
     setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
@@ -163,7 +163,7 @@ size_t http_poll_fds(const zt_ctx *c, struct pollfd *p, size_t cap) {
  * passes — never inside a blocking loop. */
 static int accept_one(zt_ctx *c, int lfd) {
     (void)c;
-    int cfd = accept4(lfd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+    int cfd = zt_accept(lfd);
     if (cfd < 0) return -1;
     for (int i = 0; i < HC_MAX; i++) {
         if (g_conn[i].fd < 0) {
@@ -256,7 +256,7 @@ void http_tick(zt_ctx *c) {
     for (int i = 0; i < HC_MAX; i++) {
         if (g_conn[i].fd < 0 || g_conn[i].type == HC_NEW) continue;
         struct pollfd pf = {.fd = g_conn[i].fd, .events = POLLIN};
-        if (poll(&pf, 1, 0) <= 0) continue;
+        if (zt_poll(&pf, 1, 0) <= 0) continue;
         if (pf.revents & (POLLHUP | POLLERR | POLLNVAL)) {
             hc_close(i);
             continue;

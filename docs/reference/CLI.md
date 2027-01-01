@@ -46,7 +46,7 @@ and `--profile-save` modes.
 | `--flow` | `<n\|r\|x>` | `n` | none / RTS-CTS / XON-XOFF. Also accepts `c` (=`r`) and `s` (=`x`) (`src/main.c:493`). |
 | `--dtr` | `<on\|off>` | — | Set DTR after opening the port, and again after every reconnect. Without it zyterm leaves DTR alone; Linux raises DTR and RTS when a port is opened, so a board may see a short pulse before `off` takes effect. Local ports only. |
 | `--rts` | `<on\|off>` | — | The same for RTS. Refused together with `--flow r` or `--rs485`, where the driver controls RTS. |
-| `--rs485` | `[=<opts>]` | off | Turn on the kernel's RS-485 mode (`TIOCSRS485`). Comma-separated options: `rts-on-send` (the default), `rts-after-send`, `rx-during-tx`, `delay-before=<ms>`, `delay-after=<ms>` (0–1000). Fails if the driver has no RS-485 support, and names every option the driver ignored. The previous settings are restored on exit. The value needs the `=`. Linux only, and not yet tried on real hardware. |
+| `--rs485` | `[=<opts>]` | off | Turn on the kernel's RS-485 mode (`TIOCSRS485`). Comma-separated options: `rts-on-send` (the default), `rts-after-send`, `rx-during-tx`, `delay-before=<ms>`, `delay-after=<ms>` (0–1000). Fails if the driver has no RS-485 support, and names every option the driver ignored. The previous settings are restored on exit. The value needs the `=`. Linux only, and not yet tried on real hardware. Linux only. |
 | `--fullscreen` | — | off | Start in full-screen mode: the device draws the whole screen, as with `Ctrl+A v`. |
 | `--send` | `<file>` | — | Send one file, then exit: status 0 when the device confirmed it, 1 otherwise. No interface; progress goes to stderr. Services such as `--http`, `--filter` and `--threaded` are ignored. |
 | `--receive` | `<path>` | — | Receive, then exit 0 or 1. `<path>` is a directory; with `--protocol xmodem`, which carries no name, it is the file to create. Existing files are never replaced: YMODEM and ZMODEM pick a new name, XMODEM refuses. |
@@ -54,7 +54,7 @@ and `--profile-save` modes.
 | `--reconnect` | — | **ON** | Auto-reopen on hang-up. This is the default; the flag is for overriding a profile (`src/main.c:505`). |
 | `--no-reconnect` | — | — | Exit on serial hang-up instead of reopening (`src/main.c:506`). |
 | `--port-glob` | `<pat>` | — | Re-resolve the device on every reconnect, e.g. `"/dev/ttyUSB*"`. Makes `<DEVICE>` optional (`src/main.c:635`, `:713`). |
-| `--match-vid-pid` | `<V:P>` | — | Filter discovered ports by USB vendor:product in **hex**, e.g. `0403:6001` (FT232R), `1a86:7523` (CH340). Each half must fit in 16 bits (`src/main.c:636`). |
+| `--match-vid-pid` | `<V:P>` | — | Filter discovered ports by USB vendor:product in **hex**, e.g. `0403:6001` (FT232R), `1a86:7523` (CH340). Each half must fit in 16 bits (`src/main.c:636`). Linux only. |
 
 Reconnect is on by default; see [ADR-0004](../decisions/0004-reconnect-on-by-default.md) for why.
 

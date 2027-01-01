@@ -36,8 +36,8 @@ int filter_start(zt_ctx *c, const char *shell_cmd) {
     /* O_CLOEXEC so the pipe ends don't leak into any other subprocess
      * we might fork later (xmodem, multi-pane shell, ...). dup2() in
      * the child clears CLOEXEC on the new fd. */
-    if (pipe2(in_pipe, O_CLOEXEC) != 0) return -1;
-    if (pipe2(out_pipe, O_CLOEXEC) != 0) {
+    if (zt_pipe2(in_pipe, O_CLOEXEC) != 0) return -1;
+    if (zt_pipe2(out_pipe, O_CLOEXEC) != 0) {
         close(in_pipe[0]);
         close(in_pipe[1]);
         return -1;

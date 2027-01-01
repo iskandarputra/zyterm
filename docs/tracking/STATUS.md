@@ -35,6 +35,8 @@ absent or marked deferred below is not a working feature.
 | Prometheus metrics | ✅ | `--metrics <path>` UNIX socket (`src/net/metrics.c`). |
 | Background sessions | ✅ | `--detach`, `--attach`, `--take`, `--sessions`, `--headless`, `Ctrl+A d` (`src/net/session.c`, `src/net/viewer.c`, [ADR-0012](../decisions/0012-background-sessions.md)). |
 | Scripts | ✅ | `--script`, `--script-check`, `Ctrl+A z` (`src/ext/script.c`, [SCRIPTING.md](../reference/SCRIPTING.md)). The U-Boot and ESP32 examples are not tried on hardware. |
+| macOS | 🟡 | Beta. Built and tested in CI (`src/core/compat.c`, [ADR-0014](../decisions/0014-macos-beta.md)). Not tried with a real adapter. |
+| Homebrew, AUR, Debian | 🟡 | Recipes in `packaging/` build in CI. Publishing needs the maintainer: [RELEASE.md](../ops/RELEASE.md#package-channels). |
 | Output filter | ✅ | `--filter <cmd>` pipes RX through an external command (`src/ext/filter.c`). |
 | Event hooks | ✅ | `--on-match /RE/=CMD`, `--on-connect`, `--on-disconnect`; `send:` action injects TX (`src/ext/hooks.c`). |
 | Profiles | ✅ | `--profile` / `--profile-save`, persisted at `~/.config/zyterm/<name>.conf`, inotify hot-reload (`src/ext/profile.c`, `profile_watch.c`). |

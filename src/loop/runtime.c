@@ -200,8 +200,8 @@ size_t services_poll_fds(const zt_ctx *c, struct pollfd *p, size_t cap) {
         p[n++] = (struct pollfd){.fd = c->ext.filter_stdout_fd, .events = POLLIN};
     if (c->net.metrics_fd >= 0 && n < cap)
         p[n++] = (struct pollfd){.fd = c->net.metrics_fd, .events = POLLIN};
-    if (c->ext.profile_inotify_fd > 0 && n < cap)
-        p[n++] = (struct pollfd){.fd = c->ext.profile_inotify_fd, .events = POLLIN};
+    if (profile_watch_fd(c) >= 0 && n < cap)
+        p[n++] = (struct pollfd){.fd = profile_watch_fd(c), .events = POLLIN};
     n += http_poll_fds(c, p + n, cap - n);
     n += session_poll_fds(c, p + n, cap - n);
     return n;
@@ -372,7 +372,7 @@ int run_interactive(zt_ctx *c) {
                                         .events = POLLIN};
         size_t npfds  = 3 + services_poll_fds(c, pfds + 3, sizeof pfds / sizeof pfds[0] - 3);
 
-        int    pr     = poll(pfds, npfds, loop_timeout_ms(c));
+        int    pr     = zt_poll(pfds, npfds, loop_timeout_ms(c));
         if (pr < 0) {
             if (errno == EINTR) continue;
             zt_warn("zyterm: poll: %s", strerror(errno));
@@ -480,7 +480,7 @@ int run_dump(zt_ctx *c, int seconds) {
             if (due < 0) break;
             if (timeout_ms < 0 || due < timeout_ms) timeout_ms = due;
         }
-        int pr = poll(&pfd, 1, timeout_ms);
+        int pr = zt_poll(&pfd, 1, timeout_ms);
         if (pr < 0) {
             if (errno == EINTR) continue;
             break;
@@ -586,7 +586,7 @@ int run_replay(zt_ctx *c) {
             if (ms < timeout) timeout = ms;
         }
         pf.revents = 0;
-        if (poll(&pf, 1, timeout) > 0) pump_stdin(c, pf.revents);
+        if (zt_poll(&pf, 1, timeout) > 0) pump_stdin(c, pf.revents);
         if (c->ext.hooks) hooks_reap(c);
     }
     if (f) fclose(f);

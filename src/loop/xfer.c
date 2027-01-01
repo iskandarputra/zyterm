@@ -80,7 +80,7 @@ static int xfer_wait(zt_ctx *c, struct pollfd *p, size_t n, int ms) {
         size_t ns   = services_poll_fds(c, all + k, sizeof all / sizeof all[0] - k);
         int    left = ms - (int)(since(&t0) * 1000.0);
         if (left < 0) left = 0;
-        int r = poll(all, k + ns, left < PROGRESS_MS ? left : PROGRESS_MS);
+        int r = zt_poll(all, k + ns, left < PROGRESS_MS ? left : PROGRESS_MS);
         if (r < 0 && errno != EINTR) return -1;
         if (zt_g_winch && zt_g_ui_active) {
             zt_g_winch = 0;

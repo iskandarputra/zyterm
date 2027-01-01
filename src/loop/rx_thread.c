@@ -43,7 +43,6 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/eventfd.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -64,7 +63,7 @@ typedef struct {
     _Atomic int    local_fd;     /**< private dup of serial fd; owned here */
     _Atomic int    wake_pending; /**< a wake byte is in the pipe, unconsumed */
     _Atomic int    link_down;    /**< worker saw EOF / a hard error and exited */
-    int            stop_fd;      /**< eventfd: interrupts the worker's poll() */
+    int            stop_fd[2];   /**< pipe: interrupts the worker's poll() */
 } spsc_ring_t;
 
 /* Active ctx for rx_thread_embed_reset() — set on a successful start,
@@ -125,9 +124,9 @@ static void *rx_thread_main(void *arg) {
         /* poll() ignores a negative fd, so "no device yet" just waits for stop. */
         struct pollfd p[2] = {
             {.fd = atomic_load_explicit(&r->local_fd, memory_order_acquire), .events = POLLIN},
-            {.fd = r->stop_fd, .events = POLLIN},
+            {.fd = r->stop_fd[0], .events = POLLIN},
         };
-        if (poll(p, 2, -1) < 0) {
+        if (zt_poll(p, 2, -1) < 0) {
             if (errno == EINTR) continue;
             break;
         }
@@ -167,8 +166,7 @@ int rx_thread_start(zt_ctx *c) {
     atomic_init(&r->local_fd, -1);
     atomic_init(&r->wake_pending, 0);
     atomic_init(&r->link_down, 0);
-    r->stop_fd = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-    if (r->stop_fd < 0) {
+    if (zt_pipe2(r->stop_fd, O_CLOEXEC | O_NONBLOCK) != 0) {
         free(r->buf);
         free(r);
         return -1;
@@ -178,7 +176,8 @@ int rx_thread_start(zt_ctx *c) {
     if (c->serial.fd >= 0) {
         int dupfd = fcntl(c->serial.fd, F_DUPFD_CLOEXEC, 3);
         if (dupfd < 0) {
-            close(r->stop_fd);
+            close(r->stop_fd[0]);
+            close(r->stop_fd[1]);
             free(r->buf);
             free(r);
             return -1;
@@ -186,10 +185,11 @@ int rx_thread_start(zt_ctx *c) {
         atomic_store_explicit(&r->local_fd, dupfd, memory_order_release);
     }
 
-    if (pipe2(c->serial.spsc_wake_pipe, O_CLOEXEC | O_NONBLOCK) != 0) {
+    if (zt_pipe2(c->serial.spsc_wake_pipe, O_CLOEXEC | O_NONBLOCK) != 0) {
         int dupfd = atomic_load_explicit(&r->local_fd, memory_order_relaxed);
         if (dupfd >= 0) close(dupfd);
-        close(r->stop_fd);
+        close(r->stop_fd[0]);
+        close(r->stop_fd[1]);
         free(r->buf);
         free(r);
         return -1;
@@ -208,7 +208,8 @@ int rx_thread_start(zt_ctx *c) {
         c->serial.spsc_wake_pipe[1] = -1;
         int dupfd                   = atomic_load_explicit(&r->local_fd, memory_order_relaxed);
         if (dupfd >= 0) close(dupfd);
-        close(r->stop_fd);
+        close(r->stop_fd[0]);
+        close(r->stop_fd[1]);
         free(r->buf);
         free(r);
         return -1;
@@ -226,16 +227,16 @@ int rx_thread_start(zt_ctx *c) {
  * closed only AFTER the join: closing it while the worker might be inside
  * read() on it is a real close/read race (ThreadSanitizer flags it). */
 static void join_worker(spsc_ring_t *r) {
-    if (r->stop_fd < 0) return;
+    if (r->stop_fd[0] < 0) return;
     atomic_store_explicit(&r->running, 0, memory_order_release);
-    int      dupfd = atomic_exchange_explicit(&r->local_fd, -1, memory_order_acq_rel);
-    uint64_t one   = 1;
-    ssize_t  n __attribute__((unused));
-    n = write(r->stop_fd, &one, sizeof one);
+    int     dupfd = atomic_exchange_explicit(&r->local_fd, -1, memory_order_acq_rel);
+    ssize_t n __attribute__((unused));
+    n = write(r->stop_fd[1], "x", 1);
     pthread_join(r->thread, NULL);
     if (dupfd >= 0) close(dupfd);
-    close(r->stop_fd);
-    r->stop_fd = -1;
+    close(r->stop_fd[0]);
+    close(r->stop_fd[1]);
+    r->stop_fd[0] = r->stop_fd[1] = -1;
 }
 #endif
 

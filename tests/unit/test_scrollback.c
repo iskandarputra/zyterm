@@ -15,7 +15,6 @@
  * @license MIT — see LICENSE for details.
  */
 #define _GNU_SOURCE 1
-#include <malloc.h> /* malloc_usable_size */
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -92,7 +91,7 @@ int main(void) {
     longline[sizeof longline - 1] = '\0';
     push_str(&c, longline); /* -> slot 0 */
     char  *p0     = c.log.sb_lines[0];
-    size_t p0_cap = malloc_usable_size(p0);
+    size_t p0_cap = zt_malloc_size(p0);
     ASSERT(p0 != NULL, "slot 0 allocated");
 
     SECTION("fill to capacity, then wrap");
@@ -113,7 +112,7 @@ int main(void) {
     ASSERT(c.log.sb_count == ZT_SCROLLBACK_CAP, "count stays at CAP after wrap");
     ASSERT(c.log.sb_head == 1, "head advanced by one on eviction");
     ASSERT(c.log.sb_lines[0] == p0, "short line reused slot 0 buffer in place (no realloc)");
-    ASSERT(malloc_usable_size(c.log.sb_lines[0]) == p0_cap,
+    ASSERT(zt_malloc_size(c.log.sb_lines[0]) == p0_cap,
            "slot 0 capacity unchanged on reuse");
     ASSERT(strcmp(line_at(&c, 0), "wrapped") == 0, "newest after wrap is the wrapped line");
     ASSERT(strlen(line_at(&c, 0)) == 7,
@@ -126,7 +125,7 @@ int main(void) {
     grow[sizeof grow - 1] = '\0';
     push_str(&c, grow);
     ASSERT(strcmp(line_at(&c, 0), grow) == 0, "grown line stored correctly");
-    ASSERT(malloc_usable_size(c.log.sb_lines[1]) >= sizeof grow,
+    ASSERT(zt_malloc_size(c.log.sb_lines[1]) >= sizeof grow,
            "slot 1 grew to fit the long line");
 
     scrollback_free(&c);
