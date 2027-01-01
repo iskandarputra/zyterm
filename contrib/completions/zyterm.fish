@@ -64,6 +64,7 @@ complete -c zyterm -l on-connect -d 'run a command on connect' -x
 complete -c zyterm -l on-disconnect -d 'run a command on disconnect' -x
 
 # Display
+complete -c zyterm -l fullscreen -d 'let the device draw the whole screen'
 complete -c zyterm -l theme -d 'interface colours' -x -a 'dark light mono'
 complete -c zyterm -s x -l hex -d 'hex view'
 complete -c zyterm -s e -l echo -d 'local echo'

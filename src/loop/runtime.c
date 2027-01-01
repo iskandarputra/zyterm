@@ -79,7 +79,9 @@ static void rx_ingest(zt_ctx *c, const unsigned char *buf, size_t n) {
         if (k == 0) continue;
         if (c->net.http_fd >= 0) http_broadcast(c, p, k);
         if (c->net.session_fd >= 0) session_broadcast(c, p, k);
-        if (c->ext.filter_pid > 0)
+        if (c->tui.full)
+            fullscreen_rx(c, p, k);
+        else if (c->ext.filter_pid > 0)
             filter_feed(c, p, k);
         else if (c->proto.mode != ZT_FRAME_RAW)
             framing_feed(c, p, k);
@@ -223,7 +225,7 @@ static double paint_age_ms(const zt_ctx *c) {
 static void paint_if_due(zt_ctx *c) {
     /* The DTR/RTS dialog shows live input lines, so it follows them. */
     if (c->tui.lines_mode && c->tui.lines_drawn != c->serial.modem_lines) draw_lines_dialog(c);
-    if (c->tui.popup_active) return;
+    if (c->tui.popup_active || c->tui.full) return;
     double age = paint_age_ms(c);
     /* Clock and rates in the HUD must move even while events keep poll() from
      * ever timing out. */
@@ -254,7 +256,7 @@ static void paint_if_due(zt_ctx *c) {
  * next event. */
 static int loop_timeout_ms(const zt_ctx *c) {
     int ms = ZT_HUD_REFRESH_MS;
-    if (c->tui.ui_dirty && !c->tui.popup_active) {
+    if (c->tui.ui_dirty && !c->tui.popup_active && !c->tui.full) {
         double left = FRAME_MS - paint_age_ms(c);
         ms          = left > 0 ? (int)left + 1 : 0;
     }
@@ -354,6 +356,7 @@ int run_interactive(zt_ctx *c) {
         draw_masthead(c);
         c->tui.ui_dirty = true;
     }
+    if (c->tui.full_start) fullscreen_enter(c);
 
     /* serial + stdin + wake pipe + every service fd (HTTP and session tables
      * are bounded; extras are still served by the periodic tick). */
@@ -422,6 +425,7 @@ int run_interactive(zt_ctx *c) {
         paint_if_due(c);
         ob_flush();
     }
+    fullscreen_leave(c); /* back to our screen, so leaving it restores the shell's */
     return 0;
 }
 

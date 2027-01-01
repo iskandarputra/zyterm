@@ -55,6 +55,11 @@ both when a port is opened, so a board may see a short pulse first. RTS cannot b
 set while \fB\-\-flow r\fR or \fB\-\-rs485\fR controls it. \fBCtrl+A w\fR changes
 both while running.
 .TP
+.B \-\-fullscreen
+Let the device draw the whole screen, for programs such as
+.BR vi (1).
+\fBCtrl+A v\fR switches it on and off, \fBCtrl+A V\fR sends the window size.
+.TP
 .BR \-\-send " " \fIfile\fR ", " \-\-receive " " \fIpath\fR
 Transfer files, then exit with status 0 or 1. \fIpath\fR is a directory, or the
 new file's name with XMODEM. Existing files are never replaced. While running

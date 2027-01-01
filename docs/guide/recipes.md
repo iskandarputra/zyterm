@@ -209,6 +209,16 @@ isn't confused. Because the runtime already drives `c->serial.fd` through
 
 ---
 
+## Running vi, top or a menu on the board
+
+Press `Ctrl+A v`, then `Ctrl+A V` once so the board learns your window size. The program now has the
+whole window. `Ctrl+A v` brings zyterm back.
+
+- After resizing the window, press `Ctrl+A V` again. Do it at a shell prompt: it types an `stty`
+  command.
+- Logging goes on. The history, `--watch` and `--on-match` rest until you return.
+- `--fullscreen` starts this way.
+
 ## File transfer: XMODEM / YMODEM / ZMODEM
 
 Start the other side first, for example `rb` in the board's shell or `loady` in U-Boot. Then press

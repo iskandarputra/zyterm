@@ -220,6 +220,8 @@ static void usage(const char *a0) {
     fprintf(fp, "%sDISPLAY & INPUT%s\n", HEAD, RST);
     help_row(fp, tty, "-x", "--hex", "", "render RX as hex dump");
     help_row(fp, tty, "-e", "--echo", "", "start with local echo on");
+    help_row(fp, tty, NULL, "--fullscreen", NULL,
+             "let the device draw the whole screen (Ctrl+A v)");
     help_row(fp, tty, NULL, "--theme", "<name>", "dark (default), light or mono");
     help_row(fp, tty, NULL, "--no-color", "", "disable RX log-level colouring");
     help_row(fp, tty, NULL, "--no-sgr", "",
@@ -429,6 +431,7 @@ int zyterm_main(int argc, char **argv) {
         OPT_RTS,
         OPT_RS485,
         OPT_SEND,
+        OPT_FULLSCREEN,
         OPT_RECEIVE,
         OPT_PROTOCOL,
         OPT_RECONNECT,
@@ -487,6 +490,7 @@ int zyterm_main(int argc, char **argv) {
         {"rts", required_argument, NULL, OPT_RTS},
         {"rs485", optional_argument, NULL, OPT_RS485},
         {"send", required_argument, NULL, OPT_SEND},
+        {"fullscreen", no_argument, NULL, OPT_FULLSCREEN},
         {"receive", required_argument, NULL, OPT_RECEIVE},
         {"protocol", required_argument, NULL, OPT_PROTOCOL},
         {"reconnect", no_argument, NULL, OPT_RECONNECT},
@@ -588,6 +592,7 @@ int zyterm_main(int argc, char **argv) {
             if (bad) zt_die("zyterm: --rs485: can't use \"%s\"", bad);
             break;
         }
+        case OPT_FULLSCREEN: c.tui.full_start = true; break;
         case OPT_SEND: send_path = optarg; break;
         case OPT_RECEIVE: receive_path = optarg; break;
         case OPT_PROTOCOL:

@@ -54,6 +54,13 @@ bool clipboard_native_set(const char *buf, size_t n);
  *  with the bytes to emit verbatim / neutralize and sets @c *outlen. */
 zt_sgr_act sgr_feed(zt_sgr_parser *st, unsigned char b, unsigned char *out, size_t *outlen);
 
+/* ── proto/screen_filter.c ─────────────────────────────────────────────── */
+/** Filter device output for full-screen mode: screen drawing passes, everything
+ *  that reaches beyond the screen is dropped (ADR-0011). @p out holds at least
+ *  ZT_SCREEN_OUT_CAP(n). Returns the bytes written to it. */
+size_t screen_filter(zt_screen_parser *st, const unsigned char *in, size_t n,
+                     unsigned char *out);
+
 /* ── proto/passthrough.c ───────────────────────────────────────────────── */
 void passthrough_enter(zt_ctx *c);
 void passthrough_exit(zt_ctx *c);

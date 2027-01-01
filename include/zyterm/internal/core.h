@@ -82,6 +82,17 @@ void now(struct timespec *t);
  *  compare. Not thread-safe — main-loop only. */
 const char *zt_cached_hhmmss(time_t sec);
 
+/** Mouse reports: button, drag, SGR coordinates. OFF covers what a device may
+ *  have asked for too. */
+#define ZT_MOUSE_ON "\033[?1000h\033[?1002h\033[?1006h"
+#define ZT_MOUSE_OFF                                                                           \
+    "\033[?1006l\033[?1015l\033[?1005l\033[?1003l\033[?1002l\033[?1000l\033[?9l\033[?1004l"
+/** Undo every mode a program on the device can set in full-screen mode, except
+ *  the alternate screen. Must cover the allow-list in proto/screen_filter.c. */
+#define ZT_SCREEN_RESET                                                                        \
+    "\033[?2026l" ZT_MOUSE_OFF "\033[4l\033[20l\033[?1l\033[?5l\033[?6l\033[?45l\033[?69l"     \
+    "\033[?66l\033[?2004l\033[r\033[?7h\033[?25h\033>\017\033(B\033[m"
+
 /** rename(2) that fails with EEXIST instead of replacing @p to. */
 int zt_rename_noreplace(const char *from, const char *to);
 

@@ -17,8 +17,8 @@ _zyterm() {
         --http --webroot --http-cors --http-token --metrics
         --detach --attach --filter --profile --profile-save --watch --watch-beep
         --macro --on-match --on-connect --on-disconnect
-        --theme -x --hex -e --echo --ts --no-color --no-sgr --osc52 --no-osc52
-        -h --help -V --version
+        --fullscreen --theme -x --hex -e --echo --ts --no-color --no-sgr --osc52
+        --no-osc52 -h --help -V --version
     "
 
     case "$prev" in

@@ -54,6 +54,7 @@ _zyterm() {
         '*--on-match[run a command when a line matches]:on-match:'
         '*--on-connect[run a command on connect]:on-connect:'
         '*--on-disconnect[run a command on disconnect]:on-disconnect:'
+        '--fullscreen[let the device draw the whole screen]'
         '--theme[interface colours]:theme:(dark light mono)'
         '(-x --hex)'{-x,--hex}'[hex view]'
         '(-e --echo)'{-e,--echo}'[local echo]'

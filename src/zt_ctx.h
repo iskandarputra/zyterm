@@ -85,6 +85,19 @@ typedef struct {
     size_t        len;                   /**< Bytes used in @c buf.            */
 } zt_sgr_parser;
 
+/** Parser of the full-screen filter (ADR-0011, proto/screen_filter.c). */
+typedef struct {
+    int           state;
+    unsigned char buf[ZT_SGR_PARAM_CAP]; /**< CSI parameters.                  */
+    size_t        len;
+    unsigned      count;   /**< Length of a swallowed string.    */
+    unsigned char ubuf[4]; /**< Unfinished UTF-8 character.      */
+    unsigned char ulen, uneed;
+    bool          alt; /**< The device is on the alternate screen. */
+} zt_screen_parser;
+/** Most bytes screen_filter() makes out of @p n. */
+#define ZT_SCREEN_OUT_CAP(n) ((n) * 12 + 96)
+
 /** Disposition @ref sgr_feed returns for one device byte. */
 typedef enum {
     ZT_SGR_ACT_HOLD,     /**< Byte consumed mid-sequence; render nothing.      */
@@ -304,21 +317,25 @@ typedef struct zt_ctx {
         char            flash[96];
         struct timespec flash_until;
 
-        bool            popup_active; /**< Command popup or dialog on-screen.       */
-        bool            disconnected; /**< Reconnect popup is owning the screen —
-                                            handle_cmd_key gates side-effecting
-                                            keys behind this. */
-        bool never_connected;         /**< Cold start: the device was absent
-                                           at launch and we have not opened a
-                                           link yet. Flips the reconnect popup
-                                           + HUD wording from "interrupted /
-                                           reconnected" to "waiting / connected"
-                                           and suppresses the spurious DISCONNECT
-                                           hook on boot. Cleared on first open. */
-        bool keybind_visible;         /**< Ctrl+A k/? help popup on screen;
-                                           ANY key but a page key dismisses it via the
-                                           transient-overlay check at the top
-                                           of handle_stdin_chunk. */
+        bool            full; /**< Full-screen mode: the device owns the
+                                   screen, zyterm draws nothing.       */
+        bool full_start;      /**< --fullscreen.                      */
+        bool full_prefix;     /**< Ctrl+A was pressed in that mode.    */
+        bool popup_active;    /**< Command popup or dialog on-screen.       */
+        bool disconnected;    /**< Reconnect popup is owning the screen —
+                                    handle_cmd_key gates side-effecting
+                                    keys behind this. */
+        bool never_connected; /**< Cold start: the device was absent
+                                   at launch and we have not opened a
+                                   link yet. Flips the reconnect popup
+                                   + HUD wording from "interrupted /
+                                   reconnected" to "waiting / connected"
+                                   and suppresses the spurious DISCONNECT
+                                   hook on boot. Cleared on first open. */
+        bool keybind_visible; /**< Ctrl+A k/? help popup on screen;
+                                   ANY key but a page key dismisses it via the
+                                   transient-overlay check at the top
+                                   of handle_stdin_chunk. */
 
         /* open dialog: page shown, number of pages, and the box it covers
          * (height 0 once something else was painted over it) */
@@ -477,10 +494,11 @@ typedef struct zt_ctx {
          * terminal; every other escape is neutralized to caret notation.
          * Off → strict default-deny (all escapes neutralized). @c passthrough
          * wins over this. */
-        bool          sgr_passthrough; /**< SGR-filter mode (default ON).      */
-        zt_sgr_parser sgr;             /**< Bounded CSI parser, cross-chunk.   */
-        bool          sgr_in_line;     /**< Device SGR emitted on the current
-                                            line → append \033[0m at flush.    */
+        bool             sgr_passthrough; /**< SGR-filter mode (default ON).      */
+        zt_sgr_parser    sgr;             /**< Bounded CSI parser, cross-chunk.   */
+        zt_screen_parser screen;          /**< Full-screen filter, cross-chunk.   */
+        bool             sgr_in_line;     /**< Device SGR emitted on the current
+                                               line → append \033[0m at flush.    */
 
         /* Tier 2 — KGDB / raw passthrough */
         bool passthrough;     /**< Disable all line-editing + rendering.    */

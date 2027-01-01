@@ -169,6 +169,7 @@ __attribute__((format(printf, 2, 3))) void log_notice(zt_ctx *c, const char *fmt
         fprintf(stderr, "zyterm: %s\n", b);
         return;
     }
+    if (c->tui.full) return; /* the device owns the screen */
     ob_cstr("\0338");
     ob_cstr(th(c, ZT_ROLE_MUTED));
     ob_cstr("\xc2\xb7 "); /* · */
@@ -465,12 +466,7 @@ static void sig_crash(int s) {
     /* Async-signal-safe emergency cleanup. Same reset ordering as
      * restore_terminal() — reset scroll region on alt-screen first,
      * then leave alt-screen, then reset state on the main buffer. */
-    static const char cleanup[]        = "\033[?2026l\033[r"
-                                         "\033[?1049l"
-                                         "\033[?1006l\033[?1002l\033[?1000l\033[?1004l"
-                                         "\033[?2004l"
-                                         "\033[?7h\033[?25h\033[?12h\033[0 q"
-                                         "\033>\033(B\033[m";
+    static const char cleanup[]        = ZT_SCREEN_RESET "\033[?1049l\033[?12h\033[0 q";
     ssize_t wr __attribute__((unused)) = write(STDOUT_FILENO, cleanup, sizeof cleanup - 1);
     if (embed_recover) {
         /* We cannot stop the --threaded worker here: pthread_join/free are
@@ -606,30 +602,11 @@ void restore_terminal(void) {
          * about to discard it anyway), and \033[?1049l then cleanly
          * restores the main buffer + cursor.
          *
-         * Reset inventory:
-         *   r       reset scroll region (DECSTBM) — on alt screen
-         *   ?2026l  end a frame that was cut short, or the terminal stays frozen
-         *   ?1049l  leave alt screen (restores main buffer + cursor)
-         *   ?1006l  SGR mouse  off
-         *   ?1002l  button-event mouse off
-         *   ?1000l  basic mouse off
-         *   ?1004l  focus in/out events off
-         *   ?2004l  bracketed paste off
-         *   ?7h     autowrap on (default)
-         *   ?25h    cursor visible
-         *   ?12h    re-enable cursor blink (we disabled it on entry)
-         *   0 q     DECSCUSR "reset to terminal default cursor style"
-         *   >       keypad numeric mode (not application)
-         *   (B      select ASCII charset for G0 (no DEC line-drawing)
-         *   [m      reset SGR attributes */
-        (void)zt_write_cstr(STDOUT_FILENO, "\033[?2026l\033[r"
-                                           "\033[?1049l"
-                                           "\033[?1006l\033[?1002l\033[?1000l\033[?1004l"
-                                           "\033[?2004l"
-                                           "\033[?7h\033[?25h\033[?12h\033[0 q"
-                                           "\033>"
-                                           "\033(B"
-                                           "\033[m");
+         * ZT_SCREEN_RESET also undoes what a program on the device switched on
+         * in full-screen mode, and ends a frame that was cut short. Then: leave
+         * the alternate screen, cursor blink on (we turned it off), default
+         * cursor shape. */
+        (void)zt_write_cstr(STDOUT_FILENO, ZT_SCREEN_RESET "\033[?1049l\033[?12h\033[0 q");
         zt_g_ui_active = false;
     }
     /* TCSAFLUSH waits for pending output to drain AND discards any
