@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Homebrew: `brew install iskandarputra/zyterm/zyterm`, on Linux and on macOS (beta).
+
 ## [1.7.0] — 2027-01-01
 
 ### Added

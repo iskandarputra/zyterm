@@ -6,7 +6,7 @@ One recipe per place. Each is built in CI from the current source (`packages` jo
 
 | Directory | For | Published |
 |---|---|---|
-| `homebrew/` | Formula for a tap, macOS and Linux | not yet |
+| `homebrew/` | Formula for a tap, macOS and Linux | [own tap](https://github.com/iskandarputra/homebrew-zyterm) |
 | `aur/` | Arch User Repository | not yet |
 | `debian/` | Debian source package, for a sponsor | not yet |
 

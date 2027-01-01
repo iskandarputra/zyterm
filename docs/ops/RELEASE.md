@@ -167,14 +167,14 @@ does not make a release portable by itself, see "Old systems" above.
 
 ## Package channels
 
-Recipes are in [`packaging/`](../../packaging/). **None is published yet.** They need accounts that
-belong to the maintainer, and a release that contains what they describe. After each release:
+Recipes are in [`packaging/`](../../packaging/). Homebrew is published in our own
+tap; AUR and Debian are not yet, and need accounts that belong to the maintainer. After each release:
 
 ```sh
 packaging/update.sh 1.7.0     # version and checksum of the GitHub tarball, in all three
 ```
 
-**Homebrew tap** (once: create a public repository named `homebrew-zyterm`):
+**Homebrew tap** ([`homebrew-zyterm`](https://github.com/iskandarputra/homebrew-zyterm), cloned next to this repository):
 
 ```sh
 cp packaging/homebrew/zyterm.rb ../homebrew-zyterm/Formula/    # commit and push there
