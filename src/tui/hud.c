@@ -281,12 +281,6 @@ void draw_hud(zt_ctx *c) {
         hud_add(v, &n, P_ALERT, true, ZT_ROLE_ACCENT, "SENDING %d%%", pct);
     }
     if (c->core.paused) hud_add(v, &n, P_ALERT, true, ZT_ROLE_WARN, "PAUSED");
-    unsigned long long dropped =
-        atomic_load_explicit(&c->serial.spsc_dropped, memory_order_relaxed);
-    if (dropped > 0) {
-        fmt_bytes(dropped, num, sizeof num);
-        hud_add(v, &n, P_ALERT, true, ZT_ROLE_ERR, "dropped %s", num);
-    }
     if (c->tui.sb_offset > 0) {
         int max = c->log.sb_count - zt_body_rows(c);
         hud_add(v, &n, P_MODE, true, ZT_ROLE_ACCENT, "SCROLL %d%%",

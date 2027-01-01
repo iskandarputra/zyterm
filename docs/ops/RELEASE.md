@@ -23,6 +23,11 @@ There is exactly one place the version lives:
 To bump the version you edit `ZT_VERSION` and nothing else. Do not hand-edit a version string
 anywhere downstream — if you find one, it is a bug.
 
+## Before a release
+
+`make soak SOAK_SECONDS=28800` runs the endurance test for eight hours. It keeps six processor cores busy at low
+priority and writes to memory (`/dev/shm`), not to the disk.
+
 ## Cutting a release
 
 A release is driven entirely by pushing a `v*` tag. The flow:
@@ -47,7 +52,7 @@ Each `package` job:
    if they differ. This is the gate that keeps a `v1.3.0` tag from ever shipping a binary that
    still reports `1.2.0`.
 2. Installs `build-essential dpkg-dev`, builds the release binary with `make -j`.
-3. Smoke-tests the freshly built binary: `./zyterm --version` and `./zyterm --help | head -5`.
+3. Checks the hardening flags (`make hardening-check`) and smoke-tests the freshly built binary: `./zyterm --version` and `./zyterm --help | head -5`.
 4. Builds the package with `./build.sh deb` and uploads `releases/*.deb` as an artifact named
    `zyterm-deb-<arch>`.
 
@@ -55,7 +60,9 @@ Each `package` job:
 
 1. Downloads both arch artifacts (`merge-multiple: true`).
 2. Creates the GitHub release if it does not already exist (`gh release create … --generate-notes`).
-3. Uploads both `.deb` files to the release with `--clobber`.
+3. Writes `SHA256SUMS`, and has GitHub sign a build record (`actions/attest`) that names the commit and the
+   workflow. There is no signing key to keep safe.
+4. Uploads the `.deb` files and `SHA256SUMS` with `--clobber`.
 
 You can re-run packaging for an existing tag without re-tagging via the `workflow_dispatch`
 input (`release.yml:7-11`) — supply the tag (e.g. `v1.2.0`) and it rebuilds and re-uploads the
@@ -203,20 +210,7 @@ makepkg --printsrcinfo > .SRCINFO                              # commit both and
 
 ## Open gaps
 
-These are tracked release hardening items, not implemented. Do not describe them as done. See
-[plans/RELIABILITY_HARDENING.md](../plans/RELIABILITY_HARDENING.md).
-
-- **No supply-chain integrity yet.** The release publishes bare `.deb` files: no detached
-  signatures, no published SHA-256 checksums, and no SBOM. A consumer cannot today verify a
-  download against a signed manifest.
-- **Release build lacks hardening flags.** The shipped binary is built with plain `make` (`-O3
-  -Wall -Wextra`); it does not add `-D_FORTIFY_SOURCE=2`, `-fstack-protector-strong`,
-  `-fstack-clash-protection`, `-fPIE -pie`, or `RELRO`/`-z now` link flags.
-- **`-march=native` in the `release` make target.** `make release` (`Makefile:85`) adds
-  `-flto -march=native -DNDEBUG`. `-march=native` tunes for the *builder's* CPU and can emit
-  instructions the consumer's CPU lacks (SIGILL on older hardware). It is unsuitable for a
-  distributable artifact. (The CI/packaging path uses plain `make`, not `make release`, but the
-  target exists and the flag needs to go before `release` is used for distribution.)
+- **No SBOM.** zyterm has no dependencies besides libc, so there is little to list.
 
 ---
 

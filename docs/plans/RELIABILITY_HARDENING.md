@@ -250,20 +250,6 @@ CI is **ASan/UBSan-only** today (`.github/workflows/ci.yml` matrix: `gcc`/`clang
 job that builds with `-fsanitize=thread` and runs the threaded pty/integration tests, so the
 SPSC happens-before edges in `src/loop/rx_thread.c` are checked in CI.
 
-### Release hardening flags + drop `-march=native`
-
-The release build links with **no hardening flags** and `-march=native`
-(`Makefile:85`, `release: CFLAGS += -flto -march=native -DNDEBUG`). `-march=native` is fatal for
-a *distributed* binary — a `.deb` built on the CI runner will execute illegal instructions on an
-older CPU. **Fix:**
-- drop `-march=native` from the distributed release build (keep it only as a local-only opt-in);
-- add `-fstack-protector-strong`, `-D_FORTIFY_SOURCE=2` (with `-O2`+), and link with
-  `-Wl,-z,relro,-z,now` + `-fPIE -pie`;
-- keep these out of the sanitizer builds where they conflict.
-
-This is the open half of **[INVARIANTS §9](../invariants/INVARIANTS.md)** (build & release) and
-should be reflected in [ops/RELEASE.md](../ops/RELEASE.md) once landed.
-
 ---
 
 ## Out of scope here

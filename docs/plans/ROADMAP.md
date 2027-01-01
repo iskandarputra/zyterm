@@ -51,7 +51,7 @@ high-contrast HUD that drops the dim-grey line-state escapes in `tty_stats_modem
 The Prometheus exporter emits only 6 counters (`src/net/metrics.c`) even though
 `kern_parity_err`/`kern_brk`/`kern_buf_overrun` are already tracked and never exported, and there is
 no uptime, reconnect count, `build_info`, or SPSC-drop gauge. Extend the snapshot with those counters
-(plus the `rx_dropped_bytes_total` the hardening plan adds) and a `zyterm_build_info{version=…}`
+and a `zyterm_build_info{version=…}`
 gauge, growing/guarding `buf[2048]` so lines can't truncate. Complement it with an opt-in
 `--events <fd|file>` that emits one NDJSON object per lifecycle event (connect, disconnect, reconnect,
 match, crc_err, tx_stall) so a supervising script reacts to structured events instead of screen-

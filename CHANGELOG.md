@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   your comments in it.
 - zyterm locks the port it opens, and says so when another program already has it. Before, both got a part
   of the data. `--no-lock` opens the port anyway.
+- Releases come with `SHA256SUMS` and a build record signed by GitHub, for `gh attestation verify`.
 
 ### Changed
 - `ZYTERM_MATCH` in a hook is now the first group of the regex, or the matched text, as documented in the
@@ -36,12 +37,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pasting several lines keeps the screen live, and `Esc` stops it. It follows `--pace`. One pasted line
   waits in the input line for `Enter`, and control characters in a paste are no longer commands.
 - A command-line flag now wins over `--profile` wherever it stands on the line, also after a reload.
+- `make` sets the hardening flags itself (PIE, RELRO, stack protector, fortify), and `make release` no longer
+  builds for the CPU of this computer only.
 
 ### Fixed
 - The screen no longer freezes while zyterm reconnects to a `tcp://` or `telnet://` address (ZT-079).
 - The "link lost" dialog says why a port can't be opened, if it is there.
 - Saving a profile with `--log-format candump` read invalid memory (ZT-094), and a full disk could destroy
   a saved profile (ZT-095).
+- `--threaded` no longer throws data away when it comes faster than zyterm can show it (ZT-097). The status bar
+  entry `dropped` and the metric `zyterm_rx_dropped_bytes_total` counted that, and are gone.
+- `--on-connect` and `--on-disconnect` always run. After a quick drop they could be skipped, and a server that
+  hangs up at once is now called again once a second, not dozens of times (ZT-098).
+- `--log-max-kb` no longer cuts a line in two, with a time stamp inside it (ZT-096).
 
 ## [1.7.0] — 2027-01-01
 

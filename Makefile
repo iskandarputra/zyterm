@@ -27,7 +27,16 @@ OPT      ?= -O3
 # in scope and fails to compile instead of silently linking (INVARIANTS §8).
 WARN     ?= -Wall -Wextra -pedantic -Werror=implicit-function-declaration
 INCS     ?= -Iinclude -Isrc
-CFLAGS   ?= $(OPT) $(WARN)
+# Hardening of our own builds. A distribution that sets CFLAGS or LDFLAGS brings its
+# own, and so do the sanitizer builds. `make hardening-check` looks at the result.
+ifeq ($(shell uname -s),Linux)
+HARDEN    = -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=3 -fstack-protector-strong \
+            -fstack-clash-protection -fPIE
+ifeq ($(origin CFLAGS),undefined)
+LDFLAGS  ?= -pie -Wl,-z,relro,-z,now,-z,noexecstack
+endif
+endif
+CFLAGS   ?= $(OPT) $(HARDEN) $(WARN)
 # What the source needs, also when a distribution sets its own CFLAGS.
 BASE_CFLAGS = $(CSTD) -D_GNU_SOURCE -Werror=implicit-function-declaration $(INCS) $(CPPFLAGS)
 LDFLAGS  ?=
@@ -73,7 +82,7 @@ FISHCOMPDIR ?= $(PREFIX)/share/fish/vendor_completions.d
 
 .PHONY: all clean install uninstall debug release docs lint format format-check \
         test bench modules help check fuzz coverage layering-check \
-        theme-check flags-check
+        theme-check flags-check soak hardening-check
 
 # ── primary targets ──────────────────────────────────────────────────────────
 all: $(BIN)
@@ -91,7 +100,7 @@ $(OBJ_SUBDIRS):
 debug: CFLAGS := -O0 -g3 $(WARN) -DZT_DEBUG=1
 debug: clean all
 
-release: CFLAGS += -flto -march=native -DNDEBUG
+release: CFLAGS += -flto -DNDEBUG
 release: clean all
 
 # Embeddable archive (drop-in to a host app). Excludes main.o.
@@ -242,6 +251,23 @@ clean:
 test: zyterm_embed.a
 	$(MAKE) -C tests run
 
+# Three sessions under constant trouble; see tests/soak/soak.py. Linux only.
+SOAK_SECONDS ?= 60
+soak: $(BIN)
+	python3 tests/soak/soak.py --seconds $(SOAK_SECONDS) $(SOAK_ARGS)
+
+# Does ./zyterm have what HARDEN and LDFLAGS ask for?
+hardening-check: $(BIN)
+	@bad=0; need() { echo "$$2" | grep -qE -- "$$3" || { echo "✖ no $$1"; bad=1; }; }; \
+	h=$$(readelf -hW $(BIN)); l=$$(readelf -lW $(BIN)); d=$$(readelf -dW $(BIN)); s=$$(readelf -sW $(BIN)); \
+	need "position-independent executable" "$$h" 'Type: +DYN'; \
+	need "RELRO" "$$l" GNU_RELRO; \
+	need "immediate binding" "$$d" 'BIND_NOW|FLAGS_1.*NOW'; \
+	need "non-executable stack" "$$l" 'GNU_STACK.* RW +0x'; \
+	need "stack protector" "$$s" __stack_chk_fail; \
+	need "fortified libc calls" "$$s" '__(memcpy|snprintf|read)_chk'; \
+	[ $$bad = 0 ] && echo "✔ hardening: PIE, RELRO, stack protector, fortify" || exit 1
+
 bench: $(BIN)
 	@bash bench/throughput.sh 2>/dev/null || echo "(bench/throughput.sh missing)"
 
@@ -263,9 +289,11 @@ help:
 	@echo "Targets:"; \
 	echo "  make               build ./zyterm (release)"; \
 	echo "  make debug         -O0 -g3 -DZT_DEBUG"; \
-	echo "  make release       -O3 -flto -march=native"; \
+	echo "  make release       -O3 -flto"; \
 	echo "  make zyterm_embed.a     archive for embedders"; \
 	echo "  make test          run unit + pty test suites"; \
+	echo "  make soak          endurance test (SOAK_SECONDS=60)"; \
+	echo "  make hardening-check    PIE, RELRO, stack protector, fortify"; \
 	echo "  make docs          generate doxygen html in docs/api/html/"; \
 	echo "  make lint          cppcheck across src/"; \
 	echo "  make format        clang-format src/ + include/"; \

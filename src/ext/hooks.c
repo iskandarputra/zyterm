@@ -26,7 +26,7 @@
  *   ZYTERM_MATCH  the regex's first group, or the full match without one
  *   ZYTERM_1 to ZYTERM_9  its groups; unset for one that took no part
  *
- * Rate-limit: each hook fires at most once per 100 ms to keep a
+ * Rate-limit: each match hook fires at most once per 100 ms to keep a
  * device that endlessly spams "PANIC" from forking thousands of
  * children.
  *
@@ -175,7 +175,8 @@ static void run_send_action(zt_ctx *c, const hook_t *h) {
 static void fire_hook(zt_ctx *c, hook_t *h, const char *line, const regmatch_t *m) {
     struct timespec now_ts;
     clock_gettime(CLOCK_MONOTONIC, &now_ts);
-    if (h->t_last_fire.tv_sec != 0 &&
+    /* A connection is never skipped: its hook may log in or start the board. */
+    if (h->event == ZT_HOOK_EVENT_MATCH && h->t_last_fire.tv_sec != 0 &&
         ms_since(&h->t_last_fire, &now_ts) < ZT_HOOK_RATE_LIMIT_MS) {
         return; /* rate-limited */
     }

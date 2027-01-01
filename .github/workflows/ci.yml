@@ -77,6 +77,11 @@ jobs:
                   -Iinclude -Isrc" \
           LDFLAGS="-fsanitize=address,undefined" make
 
+      - name: Hardening check
+        if: matrix.sanitizer == 'none'
+        timeout-minutes: 1
+        run: make hardening-check
+
       - name: Smoke test
         timeout-minutes: 2
         run: |
@@ -156,6 +161,22 @@ jobs:
       - name: Build, install and run
         timeout-minutes: 12
         run: packaging/ci.sh ${{ matrix.kind }}
+
+  # Sessions with a fast device that is unplugged, resized, attached ... at random:
+  # nothing may be lost, no memory or descriptor leaked. 30 minutes weekly: soak.yml.
+  soak:
+    name: linux / endurance
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+      - name: Build
+        timeout-minutes: 5
+        run: make -j4
+      - name: One minute
+        timeout-minutes: 4
+        run: make soak SOAK_SECONDS=60
 
   # ThreadSanitizer leg: the --threaded SPSC ring (loop/rx_thread.c) is the one
   # place with real concurrency (hand-rolled release/acquire atomics), and ASan
