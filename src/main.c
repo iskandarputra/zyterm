@@ -374,6 +374,7 @@ int zyterm_main(int argc, char **argv) {
                                     * release). Toggle OFF with Ctrl+A m
                                     * to fall back to the host terminal's
                                     * native selection (no app-level wheel). */
+    theme_init(&c);
     c.proto.color_on      = true;
     c.proto.osc52_enabled = true;   /* on \u2192 in-app selection copies straight to
                                      * the system clipboard via OSC 52 on every

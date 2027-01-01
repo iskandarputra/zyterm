@@ -10,6 +10,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- New status bar: no background fill, one accent colour, and amber or red only when something
+  needs attention. It shows the short device name, line format, a live sparkline and the rate. On a
+  narrow terminal the least important items are left out.
+- A thin line separates the status bar from the output on terminals with 12 or more rows.
+- Quieter start-up message, prompts, log-level colours, timestamps, scrollbar and hex dump. Colours
+  follow what the terminal supports: truecolor, 256, 16 or none.
+
+### Documentation
+- Corrected the README comparison. `minicom` does reconnect, timestamp its log and open TCP
+  connections, `tio --socket` shares a session, and zyterm's `--detach` does not survive closing the
+  terminal. Rows where the other tools are ahead were added.
+
+### Fixed
+- The status bar no longer overlaps itself or spills onto the output on narrow terminals (ZT-080).
+- The throughput sparkline and the count of lost `--threaded` bytes, both documented, are now
+  actually shown (ZT-081).
+- The search and rename prompts stay visible while you type (ZT-083).
+- The start-up message is included in `--rec` recordings (ZT-082), and the first frame no longer
+  shows a nonsense uptime.
+
 ## [1.6.0] — 2027-01-01
 
 Full source audit: **27 defects** fixed (ZT-051 … ZT-077, see

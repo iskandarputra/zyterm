@@ -44,7 +44,7 @@
  * pinned to the tail. */
 static void shift_anchors(zt_ctx *c) {
     if (c->tui.sb_offset > 0) {
-        int vis    = c->tui.rows > 3 ? c->tui.rows - 2 : 1;
+        int vis    = zt_body_rows(c);
         int maxoff = c->log.sb_count - vis;
         if (c->tui.sb_offset < maxoff) c->tui.sb_offset++;
     }

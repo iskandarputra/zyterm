@@ -599,8 +599,7 @@ void handle_escape_seq(zt_ctx *c, const unsigned char *buf, size_t n) {
 
     /* PgUp / PgDn — always intercept for scrollback */
     if (n >= 4 && buf[0] == 0x1B && buf[1] == '[' && buf[3] == '~') {
-        int vis = c->tui.rows - 2;
-        if (vis < 1) vis = 1;
+        int vis = zt_body_rows(c);
         if (buf[2] == '5') {
             scroll_up(c, vis);
             return;
@@ -613,8 +612,7 @@ void handle_escape_seq(zt_ctx *c, const unsigned char *buf, size_t n) {
     /* Shift+PgUp / Shift+PgDn: \033[5;2~ / \033[6;2~ */
     if (n >= 6 && buf[0] == 0x1B && buf[1] == '[' && buf[3] == ';' && buf[4] == '2' &&
         buf[5] == '~') {
-        int vis = c->tui.rows - 2;
-        if (vis < 1) vis = 1;
+        int vis = zt_body_rows(c);
         if (buf[2] == '5') {
             scroll_up(c, vis);
             return;
@@ -658,12 +656,11 @@ void handle_escape_seq(zt_ctx *c, const unsigned char *buf, size_t n) {
         bool     is_motion = (btn & 32) != 0;
         unsigned base      = btn & ~32u;
         if (base == 0) { /* left button */
-            int vis = c->tui.rows - 2;
-            if (vis < 1) vis = 1;
+            int vis    = zt_body_rows(c);
             int maxoff = c->log.sb_count - vis;
             if (maxoff < 0) maxoff = 0;
-            /* y is 1-based; scroll region starts at row 2 */
-            int row_in_vis = y - 2;
+            /* y is 1-based */
+            int row_in_vis = y - zt_body_top(c);
             if (row_in_vis < 0) row_in_vis = 0;
             if (row_in_vis >= vis) row_in_vis = vis - 1;
             if (kind == 'M' && !is_motion) {
@@ -680,7 +677,8 @@ void handle_escape_seq(zt_ctx *c, const unsigned char *buf, size_t n) {
                         scroll_up(c, delta);
                     else if (delta < 0)
                         scroll_down(c, -delta);
-                } else if (y >= 2 && y < c->tui.rows && x >= 1 && x < c->tui.cols) {
+                } else if (y >= zt_body_top(c) && y < c->tui.rows && x >= 1 &&
+                           x < c->tui.cols) {
                     /* press inside the body region \u2192 start text selection.
                      * Anchor and end coincide; sel_active stays false until
                      * the user actually drags so a plain click clears any
@@ -708,7 +706,7 @@ void handle_escape_seq(zt_ctx *c, const unsigned char *buf, size_t n) {
                     /* extend selection. Clamp into body region so dragging
                      * off the top/bottom edge still gives a sane endpoint. */
                     int yy = y, xx = x;
-                    if (yy < 2) yy = 2;
+                    if (yy < zt_body_top(c)) yy = zt_body_top(c);
                     if (yy >= c->tui.rows) yy = c->tui.rows - 1;
                     if (xx < 1) xx = 1;
                     if (xx >= c->tui.cols) xx = c->tui.cols - 1;

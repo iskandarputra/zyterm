@@ -55,7 +55,7 @@ const char *tty_stats_modem_str(unsigned mask, char *buf, size_t cap) {
     size_t off = 0;
     for (size_t i = 0; i < sizeof kLineBits / sizeof kLineBits[0]; i++) {
         int on = (mask & kLineBits[i].bit) != 0;
-        int w  = snprintf(buf + off, cap - off, "%s%s%s", on ? "\033[1;92m" : "\033[2;90m",
+        int w  = snprintf(buf + off, cap - off, "%s%s%s", on ? "\033[1m" : "\033[2m",
                           kLineBits[i].name, "\033[0m ");
         if (w < 0 || (size_t)w >= cap - off) break;
         off += (size_t)w;
