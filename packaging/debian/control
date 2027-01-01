@@ -1,0 +1,20 @@
+Source: zyterm
+Section: comm
+Priority: optional
+Maintainer: Iskandar Putra <iskandar@users.noreply.github.com>
+Build-Depends: debhelper-compat (= 13)
+Standards-Version: 4.7.2
+Homepage: https://github.com/iskandarputra/zyterm
+Rules-Requires-Root: no
+
+Package: zyterm
+Architecture: linux-any
+Depends: ${misc:Depends}, ${shlibs:Depends}
+Suggests: lrzsz
+Description: serial terminal with scripts, sessions and file transfer
+ zyterm talks to microcontrollers and embedded boards over a serial port,
+ raw TCP or telnet. It keeps a searchable history, writes logs, reconnects
+ when the device comes back, sends and receives files with XMODEM and YMODEM,
+ and runs small scripts that wait for answers.
+ .
+ Sessions can keep running in the background after the terminal is closed.

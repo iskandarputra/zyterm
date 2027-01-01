@@ -8,7 +8,7 @@
 # Built stand-alone or invoked from repo-root `make test`.
 CC      ?= cc
 CFLAGS  ?= -O2 -g -Wall -Wextra -std=gnu11 -D_GNU_SOURCE
-CFLAGS  += -I../include -I../src
+CFLAGS  += -I../include -I../src -I.
 LDFLAGS ?=
 LDLIBS  ?= -lpthread -lutil
 

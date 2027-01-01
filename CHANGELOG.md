@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--dtr`, `--rts` and `Ctrl+A w` set or pulse the DTR and RTS lines. The choice survives a reconnect.
 - `--rs485` turns on the kernel's RS-485 mode and names any option the driver ignores. Not yet tried
   on real hardware.
+- macOS, as a beta: built and tested in CI, not yet with real adapters (ADR-0014). RS-485,
+  `--match-vid-pid` and line-error counters stay Linux only.
+- Recipes for Homebrew, the AUR and Debian in `packaging/`. None is published yet.
 - Scripts: `--script FILE` or `Ctrl+A z` sends, waits for answers and decides. With `--dump` it runs
   without the interface and returns the script's status, `--script-check` finds mistakes, and
   `contrib/scripts/` has four examples (ADR-0013).
@@ -28,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `NO_COLOR` selects `mono` (ADR-0010).
 
 ### Changed
+- Environment `CFLAGS` no longer replace the flags the source needs, so packages can set their own.
 - **`--detach NAME` now runs in the background** (ADR-0012). Closing the window or losing SSH no longer
   ends the session; `Ctrl+A q` does. A name that is in use is refused. Embedded use is unchanged.
 - New status bar: no background fill, one accent colour, and amber or red only when something

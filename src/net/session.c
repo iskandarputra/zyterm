@@ -50,16 +50,8 @@ static int session_path(const char *name, char *out, size_t cap) {
     return 0;
 }
 
-/* Reject any attaching client whose uid isn't ours. */
-static bool session_peer_is_self(int fd) {
-    struct ucred cr;
-    socklen_t    len = sizeof cr;
-    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cr, &len) != 0) return false;
-    return cr.uid == geteuid();
-}
-
 static int session_connect(const char *path) {
-    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    int fd = zt_socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return -1;
     struct sockaddr_un addr = {.sun_family = AF_UNIX};
     snprintf(addr.sun_path, sizeof addr.sun_path, "%s", path);
@@ -82,7 +74,7 @@ int session_detach(zt_ctx *c, const char *name) {
         return -1;
     }
     if (zt_unix_path_prepare(path) != 0) return -1;
-    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    int fd = zt_socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
     if (fd < 0) return -1;
     struct sockaddr_un addr = {0};
     addr.sun_family         = AF_UNIX;
@@ -151,6 +143,8 @@ static ssize_t recv_fds(int sock, unsigned char *buf, size_t cap, int fds[2]) {
     if (h && h->cmsg_level == SOL_SOCKET && h->cmsg_type == SCM_RIGHTS) {
         size_t k = (h->cmsg_len - CMSG_LEN(0)) / sizeof(int);
         memcpy(fds, CMSG_DATA(h), (k < 2 ? k : 2) * sizeof(int));
+        for (int i = 0; i < 2; i++) /* where MSG_CMSG_CLOEXEC is missing */
+            if (fds[i] >= 0) fcntl(fds[i], F_SETFD, FD_CLOEXEC);
     }
     return n;
 }
@@ -187,13 +181,13 @@ void session_tick(zt_ctx *c) {
     session_viewer_tick(c);
     if (c->net.session_fd < 0) return;
     while (1) {
-        int cfd = accept4(c->net.session_fd, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+        int cfd = zt_accept(c->net.session_fd);
         if (cfd < 0) {
             if (errno == EAGAIN) break;
             if (errno == EINTR) continue;
             break;
         }
-        if (!session_peer_is_self(cfd)) { /* ZT-012: only our own uid may inject */
+        if (!zt_peer_is_self(cfd)) { /* ZT-012: only our own uid may inject */
             close(cfd);
             continue;
         }
@@ -307,7 +301,7 @@ static char ask_view(int fd, bool take) {
     /* The session can be busy for some seconds, e.g. finding the baud rate. */
     struct pollfd p = {.fd = fd, .events = POLLIN};
     while (!zt_g_quit) {
-        int r = poll(&p, 1, 15000);
+        int r = zt_poll(&p, 1, 15000);
         if (r < 0 && errno == EINTR) continue;
         if (r <= 0 || recv(fd, &a, 1, 0) != 1) return 0;
         break;
@@ -327,9 +321,9 @@ int session_list(void) {
             char          line[512];
             ssize_t       n = -1;
             struct pollfd p = {.fd = fd, .events = POLLIN};
-            if (session_peer_is_self(fd) &&
+            if (zt_peer_is_self(fd) &&
                 send(fd, HELLO "I", HELLO_LEN, MSG_NOSIGNAL) == HELLO_LEN &&
-                poll(&p, 1, 2000) == 1)
+                zt_poll(&p, 1, 2000) == 1)
                 n = recv(fd, line, sizeof line, 0);
             close(fd);
             const char *base = strrchr(g.gl_pathv[i], '/') + sizeof "/zyterm";
@@ -356,7 +350,7 @@ int session_attach(const char *name, bool take) {
         return -1;
     }
     /* Our terminal goes only to ourselves. */
-    if (isatty(STDIN_FILENO) && isatty(STDOUT_FILENO) && session_peer_is_self(fd)) {
+    if (isatty(STDIN_FILENO) && isatty(STDOUT_FILENO) && zt_peer_is_self(fd)) {
         viewer_term t;
         viewer_term_save(&t);
         install_signals();
@@ -390,7 +384,7 @@ int session_attach(const char *name, bool take) {
     bool          detached = false;
     unsigned char buf[4096];
     while (!detached) {
-        if (poll(p, 2, -1) < 0) {
+        if (zt_poll(p, 2, -1) < 0) {
             if (errno == EINTR) continue;
             break;
         }

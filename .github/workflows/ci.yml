@@ -17,9 +17,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux-only by design: zyterm targets Linux serial surfaces
-        # (termios2 custom baud, inotify, epoll, /sys/class/tty
-        # VID/PID discovery) and we don't ship macOS binaries.
         cc: [gcc, clang]
         sanitizer: ["none", "asan-ubsan"]
     env:
@@ -104,6 +101,61 @@ jobs:
         if: matrix.sanitizer == 'none' && matrix.cc == 'gcc'
         timeout-minutes: 3
         run: make lint || true
+
+  # macOS is a beta port (ADR-0014): built and tested here, never on real serial
+  # hardware. No lint or coverage: those are the same on Linux.
+  macos:
+    name: macos / clang / ${{ matrix.sanitizer }}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: ["none", "asan-ubsan"]
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+      - name: Build
+        timeout-minutes: 5
+        run: |
+          if [ "${{ matrix.sanitizer }}" = asan-ubsan ]; then
+            echo "SAN=-fsanitize=address,undefined -fno-omit-frame-pointer" >> "$GITHUB_ENV"
+            export SAN="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          fi
+          make -k -j4 CFLAGS="-O2 -g $SAN -Wall -Wextra -Werror=implicit-function-declaration -std=gnu11 -Iinclude -Isrc" LDFLAGS="$SAN" all
+          ./zyterm --version
+      - name: Tests
+        timeout-minutes: 8
+        run: |
+          make -C tests -j4 -k all CFLAGS="-O1 -g $SAN -Wall -Wextra -std=gnu11 -I../include -I../src -I." LDFLAGS="$SAN" || true
+          fail=0
+          for t in tests/build/*/*; do
+            [ -f "$t" ] && [ -x "$t" ] || continue
+            echo "== $t"
+            (cd tests && perl -e 'alarm 120; exec @ARGV' "./${t#tests/}" </dev/null) >out.txt 2>&1 \
+              || { fail=1; echo "FAILED"; tail -60 out.txt; }
+          done
+          for s in tests/unit/*.c tests/integration/*.c; do
+            b="tests/build/${s#tests/}"; [ -x "${b%.c}" ] || { echo "not built: $s"; fail=1; }
+          done
+          exit $fail
+
+  # The recipes in packaging/ against this source, as if it were a release.
+  packages:
+    name: package / ${{ matrix.kind }}
+    runs-on: ${{ matrix.kind == 'homebrew' && 'macos-latest' || 'ubuntu-latest' }}
+    container: ${{ matrix.kind == 'aur' && 'archlinux:base-devel' || matrix.kind == 'debian' && 'debian:sid' || '' }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [homebrew, aur, debian]
+    steps:
+      - uses: actions/checkout@v5
+        timeout-minutes: 2
+      - name: Build, install and run
+        timeout-minutes: 12
+        run: packaging/ci.sh ${{ matrix.kind }}
 
   # ThreadSanitizer leg: the --threaded SPSC ring (loop/rx_thread.c) is the one
   # place with real concurrency (hand-rolled release/acquire atomics), and ASan

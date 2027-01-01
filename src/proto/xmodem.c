@@ -83,7 +83,7 @@ static int io_wait(zt_ctx *c, struct pollfd *p, size_t n, int ms) {
     if (c->core.io_wait) return c->core.io_wait(c, p, n, ms);
     int r;
     do
-        r = poll(p, n, ms);
+        r = zt_poll(p, n, ms);
     while (r < 0 && errno == EINTR);
     return r;
 }
@@ -569,8 +569,8 @@ int ymodem_receive(zt_ctx *c, const char *dir) {
 /* Run lrzsz's sz or rz and relay bytes between it and the port. */
 static int zmodem_relay(zt_ctx *c, const char *dir, char *const argv[], const char *alt) {
     int to[2], from[2];
-    if (pipe2(to, O_CLOEXEC) != 0) return fail(c, "pipe: %s", strerror(errno));
-    if (pipe2(from, O_CLOEXEC) != 0) {
+    if (zt_pipe2(to, O_CLOEXEC) != 0) return fail(c, "pipe: %s", strerror(errno));
+    if (zt_pipe2(from, O_CLOEXEC) != 0) {
         close(to[0]);
         close(to[1]);
         return fail(c, "pipe: %s", strerror(errno));

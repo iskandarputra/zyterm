@@ -13,6 +13,7 @@
 #ifndef ZYTERM_INTERNAL_CORE_H_
 #define ZYTERM_INTERNAL_CORE_H_
 
+#include "compat.h"
 #include "zt_ctx.h"
 
 #include <signal.h>
@@ -95,9 +96,6 @@ const char *zt_cached_hhmmss(time_t sec);
 
 /** The terminal took no output for OB_STALL_MS. Cleared by whoever handles it. */
 extern bool zt_g_tty_stalled;
-
-/** rename(2) that fails with EEXIST instead of replacing @p to. */
-int zt_rename_noreplace(const char *from, const char *to);
 
 /* signal & terminal management */
 void sig_winch(int s);

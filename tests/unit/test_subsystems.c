@@ -12,7 +12,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
-#include <pty.h>
+#include "test_pty.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -371,6 +371,14 @@ static int find_free_port(void) {
 
 /* Connect to the in-test HTTP server on @port, send one raw request, pump
  * http_tick() once, and read the response into @resp (NUL-terminated). */
+/* What a client sent may take a moment to arrive, also on loopback. */
+static void http_ticks(zt_ctx *c) {
+    for (int i = 0; i < 5; i++) {
+        http_tick(c);
+        usleep(2000);
+    }
+}
+
 static size_t http_rt(zt_ctx *c, int port, const char *req, char *resp, size_t cap) {
     int cfd = socket(AF_INET, SOCK_STREAM, 0);
     if (cfd < 0) return 0;
@@ -383,7 +391,7 @@ static size_t http_rt(zt_ctx *c, int port, const char *req, char *resp, size_t c
         return 0;
     }
     if (write(cfd, req, strlen(req)) < 0) {}
-    http_tick(c);
+    http_ticks(c);
     int fl = fcntl(cfd, F_GETFL, 0);
     fcntl(cfd, F_SETFL, fl | O_NONBLOCK);
     size_t total = 0;
@@ -438,7 +446,7 @@ static void test_http_server(void) {
     if (write(cfd, req, strlen(req)) < 0) {}
 
     /* let http_tick process the connection */
-    http_tick(&c);
+    http_ticks(&c);
 
     /* read response */
     char   resp[8192] = {0};
@@ -468,7 +476,7 @@ static void test_http_server(void) {
     connect(cfd, (struct sockaddr *)&sa, sizeof sa);
     const char *mreq = "GET /metrics HTTP/1.1\r\nHost: localhost\r\n\r\n";
     if (write(cfd, mreq, strlen(mreq)) < 0) {}
-    http_tick(&c);
+    http_ticks(&c);
     memset(resp, 0, sizeof resp);
     total = 0;
     for (int i = 0; i < 50 && total < sizeof resp - 1; i++) {
@@ -490,7 +498,7 @@ static void test_http_server(void) {
     connect(cfd, (struct sockaddr *)&sa, sizeof sa);
     const char *sreq = "GET /stream HTTP/1.1\r\nHost: localhost\r\n\r\n";
     if (write(cfd, sreq, strlen(sreq)) < 0) {}
-    http_tick(&c);
+    http_ticks(&c);
     {
         int fl = fcntl(cfd, F_GETFL, 0);
         fcntl(cfd, F_SETFL, fl | O_NONBLOCK);
@@ -529,7 +537,7 @@ static void test_http_server(void) {
     const char *ptx = "POST /tx HTTP/1.1\r\nHost: localhost\r\n"
                       "Content-Length: 5\r\n\r\nhello";
     if (write(cfd, ptx, strlen(ptx)) < 0) {}
-    http_tick(&c);
+    http_ticks(&c);
     memset(resp, 0, sizeof resp);
     total = 0;
     for (int i = 0; i < 20; i++) {
@@ -593,7 +601,7 @@ static void test_http_server(void) {
         connect(s2, (struct sockaddr *)&sa, sizeof sa);
         const char *sreq2 = "GET /stream HTTP/1.1\r\nHost: localhost\r\n\r\n";
         if (write(s2, sreq2, strlen(sreq2)) < 0) {}
-        http_tick(&c);
+        http_ticks(&c);
         int fl2 = fcntl(s2, F_GETFL, 0);
         fcntl(s2, F_SETFL, fl2 | O_NONBLOCK);
         char drain[8192];
@@ -677,7 +685,7 @@ static void test_http_post_split_body(void) {
     const char *hdr = "POST /tx HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 11\r\n\r\n";
     if (write(cfd, hdr, strlen(hdr)) < 0) {}
     for (int i = 0; i < 5; i++) {
-        http_tick(&c);
+        http_ticks(&c);
         usleep(3000);
     }
     char    devbuf[64];
@@ -690,7 +698,7 @@ static void test_http_post_split_body(void) {
     if (write(cfd, bdy, strlen(bdy)) < 0) {}
     size_t dtot = 0;
     for (int i = 0; i < 40 && dtot < 11; i++) {
-        http_tick(&c);
+        http_ticks(&c);
         usleep(5000);
         ssize_t rr = read(sp[0], devbuf + dtot, sizeof devbuf - dtot);
         if (rr > 0) dtot += (size_t)rr;
@@ -734,7 +742,7 @@ static void test_http_route_anchored(void) {
     connect(cfd, (struct sockaddr *)&sa, sizeof sa);
     const char *req = "GET /streamlit.html HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n";
     if (write(cfd, req, strlen(req)) < 0) {}
-    http_tick(&c);
+    http_ticks(&c);
     char   resp[4096] = {0};
     size_t total      = 0;
     int    fl         = fcntl(cfd, F_GETFL, 0);

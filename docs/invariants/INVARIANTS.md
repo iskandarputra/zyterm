@@ -511,6 +511,15 @@ The build is a plain Makefile that auto-discovers `src/**/*.c`; the release is a
 pipeline. See [`ops/RELEASE.md`](../ops/RELEASE.md) and
 [`plans/RELIABILITY_HARDENING.md`](../plans/RELIABILITY_HARDENING.md).
 
+- **Calls that differ between systems go through `compat.h`.** `zt_poll`, `zt_socket`, `zt_socketpair`,
+  `zt_accept`, `zt_pipe2`, `zt_peer_is_self`, `zt_rename_noreplace`, `zt_malloc_size`. The macOS job in CI
+  fails on most others; `poll` compiles there but may refuse a serial port.
+  - `where`: `src/core/compat.c`, `tests/unit/test_compat.c`.
+    See [ADR-0014](../decisions/0014-macos-beta.md).
+
+- **Never wait for a terminal's output with `TCSAFLUSH` or `TCSADRAIN`.** On macOS that blocks until a
+  frozen window reads. `set_stdin()` in `src/core/core.c` switches at once and drops the input.
+
 - **The version is single-sourced in `ZT_VERSION`.** No build script, doc, or CI step hard-codes the
   version string; everything derives from this one macro. The release workflow verifies the git tag
   equals `ZT_VERSION` and fails the release otherwise.

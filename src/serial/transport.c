@@ -126,7 +126,7 @@ static int wait_connected(int fd) {
         int left = ZT_CONNECT_TIMEOUT_MS - (int)(ts_diff_sec(&t, &t0) * 1000.0);
         if (left <= 0) return ETIMEDOUT;
         struct pollfd pc = {.fd = fd, .events = POLLOUT};
-        int           pr = poll(&pc, 1, left);
+        int           pr = zt_poll(&pc, 1, left);
         if (pr < 0) {
             if (errno == EINTR && !zt_g_quit) continue;
             return errno;
@@ -171,8 +171,8 @@ int transport_open(const char *url, bool *out_telnet) {
          * so a dead/firewalled peer is bounded to ZT_CONNECT_TIMEOUT_MS
          * instead of the ~127s kernel timeout. The fd stays non-blocking,
          * which is what the caller expects anyway. ZT-037. */
-        fd = socket(ai->ai_family, ai->ai_socktype | SOCK_CLOEXEC | SOCK_NONBLOCK,
-                    ai->ai_protocol);
+        fd = zt_socket(ai->ai_family, ai->ai_socktype | SOCK_CLOEXEC | SOCK_NONBLOCK,
+                       ai->ai_protocol);
         if (fd < 0) {
             last_errno = errno;
             continue;

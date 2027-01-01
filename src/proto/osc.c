@@ -69,7 +69,7 @@ static const char *clipboard_pipe(const char *buf, size_t n) {
         if (helpers[h].env == 1 && (!wl_disp || !*wl_disp)) continue;
         if (helpers[h].env == 2 && (!x_disp || !*x_disp)) continue;
         int fds[2];
-        if (pipe2(fds, O_CLOEXEC) < 0) continue;
+        if (zt_pipe2(fds, O_CLOEXEC) < 0) continue;
         pid_t pid = fork();
         if (pid < 0) {
             close(fds[0]);
@@ -108,7 +108,7 @@ static const char *clipboard_pipe(const char *buf, size_t n) {
             if (w < 0 && errno != EAGAIN && errno != EWOULDBLOCK) break;
             struct pollfd pf   = {.fd = fds[1], .events = POLLOUT};
             int           left = ms_left(&t0);
-            if (left == 0 || (poll(&pf, 1, left) <= 0 && errno != EINTR)) break;
+            if (left == 0 || (zt_poll(&pf, 1, left) <= 0 && errno != EINTR)) break;
         }
         close(fds[1]);
         int   status = 0;

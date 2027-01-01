@@ -257,7 +257,7 @@ static void ob_write_stdout(const unsigned char *p, size_t n) {
         }
         if (w == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) return;
         struct pollfd pf = {.fd = STDOUT_FILENO, .events = POLLOUT};
-        int           pr = poll(&pf, 1, OB_STALL_MS);
+        int           pr = zt_poll(&pf, 1, OB_STALL_MS);
         if (pr == 0) zt_g_tty_stalled = true;
         if (pr == 0 || (pr < 0 && errno != EINTR) || (pr < 0 && zt_g_quit)) return;
     }
@@ -313,17 +313,6 @@ int zt_write_all(int fd, const void *buf, size_t n) {
         remaining -= (size_t)w;
     }
     return 0;
-}
-
-int zt_rename_noreplace(const char *from, const char *to) {
-    int rc = renameat2(AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE);
-    if (rc == 0 || (errno != EINVAL && errno != ENOSYS)) return rc;
-    /* This filesystem can't do it in one step. */
-    if (access(to, F_OK) == 0) {
-        errno = EEXIST;
-        return -1;
-    }
-    return rename(from, to);
 }
 
 int zt_write_cstr(int fd, const char *s) {
@@ -554,6 +543,14 @@ void uninstall_signals(void) {
  * Terminal management
  * ========================================================================= */
 
+/* Like TCSAFLUSH, but without waiting for the output. On macOS that waits until
+ * the terminal has read it, so a frozen window would stop a session that wants to
+ * leave it. */
+static void set_stdin(const struct termios *t) {
+    tcsetattr(STDIN_FILENO, TCSANOW, t);
+    tcflush(STDIN_FILENO, TCIFLUSH);
+}
+
 void setup_stdin_raw(void) {
     if (zt_g_stdin_saved) return;
 
@@ -575,7 +572,7 @@ void setup_stdin_raw(void) {
     raw.c_cc[VMIN]  = 1;
     raw.c_cc[VTIME] = 0;
 
-    tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw);
+    set_stdin(&raw);
 }
 
 void restore_terminal(void) {
@@ -587,7 +584,7 @@ void restore_terminal(void) {
      * termios restore below is properly gated on stdin_saved. */
     if (!zt_g_stdin_saved && !zt_g_ui_active) return;
     /* Tell the terminal to stop emitting mouse/bracketed-paste/etc.
-     * events FIRST, then drain any already-queued bytes via TCSAFLUSH.
+     * events FIRST, then drop any already-queued bytes.
      * If we did it the other way around, mouse movements that happen
      * between tcsetattr and the write() below would inject escape
      * sequences into stdin — which zy's parent line editor then sees
@@ -611,12 +608,9 @@ void restore_terminal(void) {
         (void)zt_write_cstr(STDOUT_FILENO, ZT_SCREEN_RESET "\033[?1049l\033[?12h\033[0 q");
         zt_g_ui_active = false;
     }
-    /* TCSAFLUSH waits for pending output to drain AND discards any
-     * still-queued input — so the "stop mouse" escape above is delivered
-     * before we drop any straggler mouse-event bytes. Only do this if
-     * we actually snapshotted the original state. */
+    /* Only if we actually snapshotted the original state. */
     if (zt_g_stdin_saved) {
-        tcsetattr(STDIN_FILENO, TCSAFLUSH, &zt_g_orig_stdin);
+        set_stdin(&zt_g_orig_stdin);
         if (zt_g_orig_stdin_fl >= 0) fcntl(STDIN_FILENO, F_SETFL, zt_g_orig_stdin_fl);
         zt_g_stdin_saved = false;
     }

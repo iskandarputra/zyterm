@@ -15,7 +15,6 @@
 #include "zyterm/internal/log.h"
 
 #include <ctype.h>
-#include <malloc.h> /* malloc_usable_size — grow-only slot reuse */
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
@@ -78,7 +77,7 @@ void scrollback_push(zt_ctx *c) {
      * the steady state allocation-free; a longer line grows the slot in place.
      * Readers still see a NUL-terminated char* (the contract is unchanged). */
     char *s = c->log.sb_lines[slot];
-    if (!s || malloc_usable_size(s) < need) {
+    if (!s || zt_malloc_size(s) < need) {
         char *ns = realloc(s, need);
         if (!ns) return; /* OOM: drop this line, ring intact */
         s = ns;

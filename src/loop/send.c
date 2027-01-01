@@ -111,7 +111,7 @@ void trickle_send(zt_ctx *c, const unsigned char *buf, size_t n) {
             if (w < 0 && errno == EINTR) continue;
             if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
                 struct pollfd p = {.fd = c->serial.fd, .events = POLLOUT};
-                if (poll(&p, 1, 250) < 0 && errno != EINTR) goto out;
+                if (zt_poll(&p, 1, 250) < 0 && errno != EINTR) goto out;
                 struct timespec tnow;
                 now(&tnow);
                 if (ts_diff_sec(&tnow, &t_progress) > ZT_TX_STALL_DEADLINE_S) {
@@ -151,7 +151,7 @@ void direct_send(zt_ctx *c, const unsigned char *buf, size_t n) {
         if (w < 0 && errno == EINTR) continue;
         if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
             struct pollfd p = {.fd = c->serial.fd, .events = POLLOUT};
-            if (poll(&p, 1, 250) < 0 && errno != EINTR) break;
+            if (zt_poll(&p, 1, 250) < 0 && errno != EINTR) break;
             struct timespec tnow;
             now(&tnow);
             if (ts_diff_sec(&tnow, &t_progress) > ZT_TX_STALL_DEADLINE_S) {

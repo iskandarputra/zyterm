@@ -864,7 +864,7 @@ extern char **environ;
 
 static bool   child_start(script *s, const char *cmd) {
     int p[2];
-    if (pipe2(p, O_CLOEXEC) != 0) return false;
+    if (zt_pipe2(p, O_CLOEXEC) != 0) return false;
     /* Built before fork(): see ZT-059. Variables become environment variables of
      * the same name, and $1 … $9 the shell's own. */
     size_t ne = 0, k = 0;

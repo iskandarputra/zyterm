@@ -11,7 +11,8 @@
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
-#include <pty.h>
+#include "test_pty.h"
+#include "zyterm/internal/compat.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -60,7 +61,7 @@ static int accept_wait(int lfd, int ui, int ms) {
 }
 
 static void run(const char *bin, const char *extra) {
-    int                lfd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    int                lfd = zt_socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
     struct sockaddr_in a   = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
     socklen_t          al  = sizeof a;
     ASSERT(bind(lfd, (struct sockaddr *)&a, sizeof a) == 0 && listen(lfd, 4) == 0 &&

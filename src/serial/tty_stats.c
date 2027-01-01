@@ -63,6 +63,7 @@ const char *tty_stats_modem_str(unsigned mask, char *buf, size_t cap) {
     return buf;
 }
 
+#if defined(__linux__)
 /* Per-tick delta of a monotonic kernel counter. Clamps a decrease to 0:
  * after a reconnect / autobaud fd swap the freshly-enumerated device's
  * counters restart near 0 while our baseline still holds the old device's
@@ -72,6 +73,7 @@ const char *tty_stats_modem_str(unsigned mask, char *buf, size_t cap) {
 static unsigned kern_delta(unsigned cur, unsigned base) {
     return cur >= base ? cur - base : 0;
 }
+#endif
 
 void tty_stats_poll(zt_ctx *c) {
     if (!c || c->serial.fd < 0) return;

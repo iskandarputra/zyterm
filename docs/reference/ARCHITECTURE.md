@@ -22,7 +22,7 @@ shared state struct lives in `src/zt_ctx.h`.
 
 | Module     | Header              | One-line responsibility |
 |------------|---------------------|-------------------------|
-| `core/`    | `internal/core.h`   | Cross-cutting helpers: `zt_warn`/`zt_die`/`zt_trace`, the shared stdout output buffer (`ob_*`), signal & terminal management, monotonic time, CRC algorithms, the colour theme (`theme.c`), the embed `siglongjmp` hook. |
+| `core/`    | `internal/core.h`   | Cross-cutting helpers: `zt_warn`/`zt_die`/`zt_trace`, the shared stdout output buffer (`ob_*`), signal & terminal management, monotonic time, CRC algorithms, the colour theme (`theme.c`), the embed `siglongjmp` hook, and `compat.c` for what differs on macOS. |
 | `serial/`  | `internal/serial.h` | Port open (`termios2`/`BOTHER`, macOS `IOSSIOSPEED`), flow control, USB port discovery (`--port-glob` / `--match-vid-pid`), `tcp://`+`telnet://` transport, kernel UART counters. |
 | `log/`     | `internal/log.h`    | Persistent log file + rotation, NDJSON emit (`log_json`), asciinema cast recording (`--rec`), and the scrollback ring **storage** (the viewport/selection is a tui concern, `tui/scrollback_view.c`). |
 | `proto/`   | `internal/proto.h`  | Wire/escape protocols: frame decoders + CRC (`framing`), X/Y/ZMODEM transfer, F-key macros, OSC 52 clipboard, native X11 clipboard, bounded full-screen filter (`screen_filter`), SGR-only filter (`sgr_feed`, §6/ADR-0009), KGDB raw pass-through, line-ending translation. |

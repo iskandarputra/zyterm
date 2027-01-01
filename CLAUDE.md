@@ -6,7 +6,7 @@ in [`docs/`](docs/) — this file points at them.
 
 ## What zyterm is
 
-zyterm is a single-binary Linux serial-terminal emulator written in C (~12.5K LOC, version
+zyterm is a single-binary serial-terminal emulator for Linux (and macOS, beta) written in C (~12.5K LOC, version
 **1.6.0**). It opens a serial port (or a `tcp://` / `telnet://` transport), renders RX in a small
 TUI with a HUD, and supports framing/CRC decoders, XMODEM/YMODEM/ZMODEM transfers, autobaud,
 auto-reconnect with port discovery, logging (text/json/raw with rotation), scrollback with substring
@@ -19,8 +19,9 @@ before you describe any feature as working.
 
 These are structural. Do not break them, and do not write docs that contradict them.
 
-- **Linux target.** zyterm targets Linux (termios2/`BOTHER` custom baud, inotify, epoll-era APIs).
-  See [`docs/decisions/0001-linux-first-single-binary.md`](docs/decisions/0001-linux-first-single-binary.md).
+- **Linux first, macOS beta.** Both are built and tested in CI. Calls that differ live in
+  `src/core/compat.c` under `zt_` names; use those instead of `poll`, `pipe2`, `accept4`, `socket`.
+  See [`docs/decisions/0014-macos-beta.md`](docs/decisions/0014-macos-beta.md).
 - **Single binary, libc-only runtime.** Ships as `./zyterm` plus `build/zyterm_embed.a`. The only
   runtime dependency is libc. X11 clipboard is loaded at runtime via `dlopen("libxcb.so.1")` — it
   is **not** a build dependency. (Release pins `strtol`/`strtoul` to a base glibc symbol via

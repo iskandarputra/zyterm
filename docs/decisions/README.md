@@ -44,6 +44,7 @@ Each record follows a fixed shape:
 | [0011](0011-full-screen-mode.md) | Full-screen mode lends the terminal to the device | accepted | `Ctrl+A v`: zyterm stops drawing, an allow-list filter stays; no built-in terminal emulator. |
 | [0012](0012-background-sessions.md) | A session is a background process that borrows the terminal | accepted | `--detach` forks; `--attach` passes the terminal over the private socket and gets the whole interface. |
 | [0013](0013-own-script-language.md) | A small script language of our own | accepted | `--script`, `src/ext/script.c`; not Lua. |
+| [0014](0014-macos-beta.md) | Linux is supported, macOS is a beta | accepted | Built and tested in CI; differences live in `src/core/compat.c`. Replaces the Linux-only rule of 0001. |
 
 ## Related
 

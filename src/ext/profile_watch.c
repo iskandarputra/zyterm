@@ -41,7 +41,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if defined(__linux__)
 #include <sys/inotify.h>
+#else
+#include <sys/stat.h>
+#endif
 #include <unistd.h>
 
 /* Wait until the file has been quiet this long before loading it. Editors and
@@ -49,6 +53,27 @@
  * then CLOSE_WRITE / MOVED_TO); loading on the first event read the empty file
  * and then ignored the event for the finished one (ZT-063). */
 #define ZT_PROFILE_DEBOUNCE_MS 200
+
+#if !defined(__linux__)
+/* No inotify: look at the file on each tick, twice a second. */
+static bool watch_look(zt_ctx *c, const char *name) {
+    char        path[PATH_MAX];
+    struct stat st;
+    zt_profile_path(name, path, sizeof path);
+    if (stat(path, &st) != 0) return false; /* an editor may be replacing it */
+#if defined(__APPLE__)
+    struct timespec t = st.st_mtimespec;
+#else
+    struct timespec t = st.st_mtim;
+#endif
+    bool changed = t.tv_sec != c->ext.profile_mtime.tv_sec ||
+                   t.tv_nsec != c->ext.profile_mtime.tv_nsec ||
+                   (unsigned long long)st.st_ino != c->ext.profile_ino;
+    c->ext.profile_mtime = t;
+    c->ext.profile_ino   = (unsigned long long)st.st_ino;
+    return changed;
+}
+#endif
 
 int profile_watch_start(zt_ctx *c, const char *name) {
     if (!c || !name || !*name) return -1;
@@ -70,7 +95,8 @@ int profile_watch_start(zt_ctx *c, const char *name) {
     snprintf(c->ext.profile_basename, sizeof c->ext.profile_basename, "%s", basenm);
     c->ext.profile_reload_pending = false;
 
-    int fd                        = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+#if defined(__linux__)
+    int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
     if (fd < 0) return -1;
 
     int wd = inotify_add_watch(fd, dir, IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE);
@@ -83,7 +109,11 @@ int profile_watch_start(zt_ctx *c, const char *name) {
 
     c->ext.profile_inotify_fd = fd;
     c->ext.profile_inotify_wd = wd;
-    c->ext.profile_name       = name;
+#else
+    c->ext.profile_inotify_fd = 1; /* only says "active" here */
+    watch_look(c, name);
+#endif
+    c->ext.profile_name = name;
     log_notice(c, "config hot-reload: watching %s/%s", dir, basenm);
     return 0;
 }
@@ -96,9 +126,19 @@ int profile_watch_due_ms(const zt_ctx *c) {
     return left > 0 ? (int)left + 1 : 0;
 }
 
+int profile_watch_fd(const zt_ctx *c) {
+#if defined(__linux__)
+    return c->ext.profile_inotify_fd > 0 ? c->ext.profile_inotify_fd : -1;
+#else
+    (void)c;
+    return -1;
+#endif
+}
+
 void profile_watch_tick(zt_ctx *c) {
     if (!c || c->ext.profile_inotify_fd <= 0) return;
 
+#if defined(__linux__)
     /* Drain all queued events in one syscall. The buffer must be
      * large enough for at least one event (sizeof + NAME_MAX + 1)
      * per kernel docs; a single 4 KiB page comfortably holds the
@@ -131,6 +171,10 @@ void profile_watch_tick(zt_ctx *c) {
         p += step;
     }
 
+#else
+    bool match = watch_look(c, c->ext.profile_name);
+#endif
+
     struct timespec t;
     now(&t);
     if (match) {
@@ -156,9 +200,11 @@ void profile_watch_tick(zt_ctx *c) {
 
 void profile_watch_stop(zt_ctx *c) {
     if (!c || c->ext.profile_inotify_fd <= 0) return;
+#if defined(__linux__)
     if (c->ext.profile_inotify_wd > 0)
         inotify_rm_watch(c->ext.profile_inotify_fd, c->ext.profile_inotify_wd);
     close(c->ext.profile_inotify_fd);
+#endif
     c->ext.profile_inotify_fd = 0;
     c->ext.profile_inotify_wd = 0;
 }

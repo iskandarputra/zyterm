@@ -27,7 +27,9 @@ OPT      ?= -O3
 # in scope and fails to compile instead of silently linking (INVARIANTS §8).
 WARN     ?= -Wall -Wextra -pedantic -Werror=implicit-function-declaration
 INCS     ?= -Iinclude -Isrc
-CFLAGS   ?= $(OPT) $(WARN) $(CSTD) -D_GNU_SOURCE $(INCS)
+CFLAGS   ?= $(OPT) $(WARN)
+# What the source needs, also when a distribution sets its own CFLAGS.
+BASE_CFLAGS = $(CSTD) -D_GNU_SOURCE -Werror=implicit-function-declaration $(INCS) $(CPPFLAGS)
 LDFLAGS  ?=
 
 # OS-aware link flags:
@@ -58,7 +60,8 @@ OBJECTS  := $(patsubst $(SRC_DIR)/%.c,$(OBJ_DIR)/%.o,$(SOURCES))
 HEADERS  := $(shell find include $(SRC_DIR) -type f -name '*.h' 2>/dev/null)
 
 # Subdirectories that need to exist under $(OBJ_DIR) before compilation.
-OBJ_SUBDIRS := $(sort $(dir $(OBJECTS)))
+# Without the trailing slash: GNU make 3.81, which macOS has, can't match it.
+OBJ_SUBDIRS := $(patsubst %/,%,$(sort $(dir $(OBJECTS))))
 
 PREFIX   ?= /usr/local
 BINDIR   ?= $(PREFIX)/bin
@@ -76,16 +79,16 @@ FISHCOMPDIR ?= $(PREFIX)/share/fish/vendor_completions.d
 all: $(BIN)
 
 $(BIN): $(OBJECTS)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
+	$(CC) $(BASE_CFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 $(OBJ_DIR)/%.o: $(SRC_DIR)/%.c $(HEADERS) | $(OBJ_SUBDIRS)
-	$(CC) $(CFLAGS) -c -o $@ $<
+	$(CC) $(BASE_CFLAGS) $(CFLAGS) -c -o $@ $<
 
 $(OBJ_SUBDIRS):
 	@mkdir -p $@
 
 # ── convenience ──────────────────────────────────────────────────────────────
-debug: CFLAGS := -O0 -g3 $(WARN) $(CSTD) -D_GNU_SOURCE $(INCS) -DZT_DEBUG=1
+debug: CFLAGS := -O0 -g3 $(WARN) -DZT_DEBUG=1
 debug: clean all
 
 release: CFLAGS += -flto -march=native -DNDEBUG
@@ -97,15 +100,13 @@ zyterm_embed.a: $(filter-out $(OBJ_DIR)/main.o,$(OBJECTS))
 
 # ── install ──────────────────────────────────────────────────────────────────
 install: $(BIN)
-	install -Dm755 $(BIN) $(DESTDIR)$(BINDIR)/$(BIN)
-	install -Dm644 docs/zyterm.1 $(DESTDIR)$(MANDIR)/man1/zyterm.1
-	install -Dm644 contrib/completions/zyterm.bash \
-	    $(DESTDIR)$(BASHCOMPDIR)/zyterm
-	install -Dm644 contrib/completions/_zyterm \
-	    $(DESTDIR)$(ZSHCOMPDIR)/_zyterm
-	install -Dm644 contrib/completions/zyterm.fish \
-	    $(DESTDIR)$(FISHCOMPDIR)/zyterm.fish
-	install -d $(DESTDIR)$(DATADIR)/zyterm/scripts
+	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(MANDIR)/man1 $(DESTDIR)$(BASHCOMPDIR) \
+	    $(DESTDIR)$(ZSHCOMPDIR) $(DESTDIR)$(FISHCOMPDIR) $(DESTDIR)$(DATADIR)/zyterm/scripts
+	install -m755 $(BIN) $(DESTDIR)$(BINDIR)/$(BIN)
+	install -m644 docs/zyterm.1 $(DESTDIR)$(MANDIR)/man1/zyterm.1
+	install -m644 contrib/completions/zyterm.bash $(DESTDIR)$(BASHCOMPDIR)/zyterm
+	install -m644 contrib/completions/_zyterm $(DESTDIR)$(ZSHCOMPDIR)/_zyterm
+	install -m644 contrib/completions/zyterm.fish $(DESTDIR)$(FISHCOMPDIR)/zyterm.fish
 	install -m644 contrib/scripts/*.zs $(DESTDIR)$(DATADIR)/zyterm/scripts/
 
 uninstall:

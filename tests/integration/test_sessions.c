@@ -14,7 +14,8 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
-#include <pty.h>
+#include "test_pty.h"
+#include "zyterm/internal/compat.h"
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -44,7 +45,8 @@ static char g_bin[4096], g_dir[] = "/tmp/zyterm_sess_XXXXXX", g_dev[64];
 
 typedef struct {
     int            m, s;
-    pid_t          pid;
+    pid_t          pid, shell;
+    int            said, stay; /* pipes: status from the shell, end of the window */
     struct termios before;
     char           out[1 << 18];
     size_t         n;
@@ -76,23 +78,48 @@ static void open_window(window *w, char *const argv[]) {
     if (openpty(&w->m, &w->s, NULL, NULL, &ws) != 0) exit(99);
     tcgetattr(w->s, &w->before);
     fcntl(w->m, F_SETFD, FD_CLOEXEC);
-    w->pid = fork();
-    if (w->pid == 0) {
+    /* A shell leads the window and outlives zyterm. macOS takes the terminal away
+     * from everyone once the leader ends. */
+    int say[2], stay[2];
+    if (zt_pipe2(say, O_CLOEXEC) != 0 || zt_pipe2(stay, O_CLOEXEC) != 0) exit(99);
+    pid_t shell = fork();
+    if (shell == 0) {
+        for (int fd = 3; fd < 64; fd++) /* most of all the window's other end */
+            if (fd != w->s && fd != say[1] && fd != stay[0]) close(fd);
         setsid();
         ioctl(w->s, TIOCSCTTY, 0);
-        for (int i = 0; i < 3; i++)
-            dup2(w->s, i);
+        pid_t pid = fork();
+        if (pid == 0) {
+            for (int i = 0; i < 3; i++)
+                dup2(w->s, i);
+            close(w->s);
+            execv(g_bin, argv);
+            _exit(127);
+        }
+        signal(SIGHUP, SIG_IGN);
+        int  st;
+        char c;
+        (void)!write(say[1], &pid, sizeof pid);
+        waitpid(pid, &st, 0);
+        (void)!write(say[1], &st, sizeof st);
         close(w->s);
-        execv(g_bin, argv);
-        _exit(127);
+        (void)!read(stay[0], &c, 1);
+        _exit(0);
     }
+    close(say[1]);
+    close(stay[0]);
+    w->shell = shell;
+    w->said  = say[0];
+    w->stay  = stay[1];
+    if (read(say[0], &w->pid, sizeof w->pid) != sizeof w->pid) exit(99);
 }
 
 /* Exit status of the viewer process, or -1 if it does not end. */
 static int ended(window *w) {
     int st;
     for (long end = ms_now() + 5000; ms_now() < end;) {
-        if (waitpid(w->pid, &st, WNOHANG) == w->pid)
+        struct pollfd p = {.fd = w->said, .events = POLLIN};
+        if (poll(&p, 1, 0) == 1 && read(w->said, &st, sizeof st) == sizeof st)
             return WIFEXITED(st) ? WEXITSTATUS(st) : -2;
         see(w, NULL, 20);
     }
@@ -108,6 +135,7 @@ static bool restored(window *w) {
 static void shut(window *w) {
     close(w->m);
     close(w->s);
+    close(w->stay);
 }
 
 /* Output of a command that needs no terminal. */

@@ -1,7 +1,7 @@
 /* pty_harness.c - zyterm unit + pty-loopback tests */
 #include <errno.h>
 #include <fcntl.h>
-#include <pty.h>
+#include "test_pty.h"
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>

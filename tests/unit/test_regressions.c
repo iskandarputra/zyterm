@@ -126,7 +126,7 @@ static void test_wake_pipe(void) {
     zt_ctx c;
     ctx_init(&c);
     int sv[2];
-    ASSERT(socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, sv) == 0, "socketpair");
+    ASSERT(zt_socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, sv) == 0, "socketpair");
     c.serial.fd        = sv[0];
     c.serial.is_socket = true;
     ASSERT(rx_thread_start(&c) == 0, "reader start");

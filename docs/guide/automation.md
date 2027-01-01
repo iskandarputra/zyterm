@@ -96,13 +96,13 @@ file's values at the point it appears, so a later explicit flag overrides the pr
 and an earlier one is overridden by it. A positional device on the command line always
 wins over the profile's `device` key if it comes after `--profile`.
 
-### Hot-reload (inotify)
+### Hot-reload
 
 When you start with `--profile <name>`, zyterm watches the profile file and reloads it
 automatically when you save an edit — no restart needed
 (`src/ext/profile_watch.c`). You'll see a `config reloaded:` notice in the scrollback.
 
-A few details worth knowing:
+A few details worth knowing (on macOS the file is checked twice a second instead):
 
 - The watch is on the *parent directory*, filtered by filename, so it survives the
   atomic-rename save that vim, neovim, helix, VS Code, `sed -i`, and friends use

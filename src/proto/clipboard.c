@@ -455,7 +455,7 @@ static void *worker_main(void *arg) {
         }
 
         struct pollfd pfds[2] = {{xfd, POLLIN, 0}, {g.wakefd[0], POLLIN, 0}};
-        int           n       = poll(pfds, 2, -1);
+        int           n       = zt_poll(pfds, 2, -1);
         if (n < 0) {
             if (errno == EINTR) continue;
             break;
@@ -527,7 +527,7 @@ bool clipboard_native_set(const char *buf, size_t n) {
     }
 
     if (!g.running) {
-        if (pipe2(g.wakefd, O_CLOEXEC | O_NONBLOCK) < 0) {
+        if (zt_pipe2(g.wakefd, O_CLOEXEC | O_NONBLOCK) < 0) {
             g.init_failed = true;
             pthread_mutex_unlock(&g.mu);
             return false;

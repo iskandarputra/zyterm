@@ -90,6 +90,11 @@ static speed_t baud_to_speed(unsigned b) {
     }
 }
 
+#if defined(__APPLE__)
+static int      s_custom_fd; /* has speed s_custom, which termios can't express */
+static unsigned s_custom;
+#endif
+
 int set_custom_baud(int fd, unsigned baud) {
 #if defined(__linux__)
     struct termios2 t2;
@@ -100,8 +105,17 @@ int set_custom_baud(int fd, unsigned baud) {
     t2.c_ospeed = baud;
     return ioctl(fd, TCSETS2, &t2);
 #elif defined(__APPLE__)
-    speed_t sp = (speed_t)baud;
-    return ioctl(fd, IOSSIOSPEED, &sp);
+    struct termios t;
+    speed_t        sp = (speed_t)baud;
+    if (baud_to_speed(baud) == (speed_t)-1) { /* the driver forgets it with every tcsetattr() */
+        if (ioctl(fd, IOSSIOSPEED, &sp) != 0) return -1;
+        s_custom_fd = fd;
+        s_custom    = baud;
+        return 0;
+    }
+    s_custom = 0;
+    if (tcgetattr(fd, &t) != 0 || cfsetspeed(&t, sp) != 0) return -1;
+    return tcsetattr(fd, TCSANOW, &t);
 #else
     (void)fd;
     (void)baud;
@@ -230,12 +244,22 @@ int setup_serial(const char *path, unsigned baud, int data_bits, char parity, in
     zt_die("zyterm: %s: %s", stage, strerror(errno));
 }
 
+static int apply_settings(int fd, struct termios *t) {
+#if defined(__APPLE__)
+    if (s_custom && s_custom_fd == fd) {
+        cfsetspeed(t, B9600); /* anything termios accepts */
+        return tcsetattr(fd, TCSANOW, t) != 0 ? -1 : set_custom_baud(fd, s_custom);
+    }
+#endif
+    return tcsetattr(fd, TCSANOW, t);
+}
+
 /* Apply flow control change on an already-open fd (runtime toggle). */
 int apply_flow(int fd, int flow) {
     struct termios t;
     if (tcgetattr(fd, &t) < 0) return -1;
     set_flow(&t, flow);
-    return tcsetattr(fd, TCSANOW, &t);
+    return apply_settings(fd, &t);
 }
 
 /* Apply data bits / parity / stop bits on an already-open fd (settings menu). */
@@ -243,7 +267,7 @@ int apply_char_format(int fd, int data_bits, char parity, int stop_bits) {
     struct termios t;
     if (tcgetattr(fd, &t) < 0) return -1;
     set_char_format(&t, data_bits, parity, stop_bits);
-    return tcsetattr(fd, TCSANOW, &t);
+    return apply_settings(fd, &t);
 }
 
 /* Non-fatal reopen for reconnect path: returns -1 on failure. */

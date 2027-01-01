@@ -12,7 +12,8 @@ every key see [reference/KEYBINDINGS.md](../reference/KEYBINDINGS.md).
 
 zyterm is plain C11 with a hand-written Makefile. The only build requirement is
 a C compiler and `make`; the only runtime dependency is your system's libc.
-Linux is the supported, CI-tested target.
+Linux is the supported target. macOS is a beta: tested in CI, not yet with real adapters. Use the
+`/dev/cu.*` name of a port there, not `/dev/tty.*`, which waits for a carrier signal.
 
 ```sh
 git clone https://github.com/iskandarputra/zyterm.git

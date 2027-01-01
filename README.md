@@ -35,7 +35,7 @@ What you get:
 - **Live status bar** — Device, speed, throughput and a sparkline. Bytes lost by the `--threaded` reader are counted here rather than swallowed. On a narrow terminal the least important items make room.
 - **Calm colours** — One accent colour, and amber or red only when something needs attention. `--theme light` and `--theme mono` are there too, and `NO_COLOR` is respected.
 - **Survives USB unplug** — Scrollback, search and copy keep working while the link is down. Reconnect restores the live tail without moving your view.
-- **Single C binary** — libc is the only runtime dependency. Linux is the supported and CI-tested target (termios2 custom baud, inotify config reload, `/sys/class/tty` USB discovery); it may build on other Unixes but no binaries ship for them.
+- **Single C binary** — libc is the only runtime dependency. Linux is the supported target. macOS is a [beta](docs/decisions/0014-macos-beta.md): built and tested in CI, not yet with real adapters.
 
 ### How it compares
 
@@ -98,7 +98,7 @@ make
 ./zyterm /dev/ttyUSB0 -b 115200
 ```
 
-Swap `/dev/ttyUSB0` for whatever your OS shows — `ls /dev/tty*`.
+Swap `/dev/ttyUSB0` for your port: `ls /dev/ttyUSB* /dev/ttyACM*` on Linux, `ls /dev/cu.*` on macOS.
 
 To quit, press `Ctrl+A` then `q` (or `x`).
 
