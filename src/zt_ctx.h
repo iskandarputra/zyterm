@@ -444,6 +444,10 @@ typedef struct zt_ctx {
 
         /* asciinema cast v2 recording (--rec) */
         const char *rec_path;
+
+        /* --pcapng, see log/pcapng.c */
+        int  pcap_fd; /**< Valid while pcap_on. */
+        bool pcap_on;
     } log;
 
     struct {

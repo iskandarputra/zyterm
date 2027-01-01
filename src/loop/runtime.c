@@ -105,6 +105,7 @@ void rx_ring_ingest(zt_ctx *c, size_t max) {
     for (size_t done = 0; done < max;) {
         size_t n = rx_thread_drain(c, buf, sizeof buf);
         if (n == 0) return;
+        pcapng_now(c, false, buf, n);
         rx_ingest(c, buf, n);
         done += n;
     }
@@ -153,6 +154,7 @@ static int serial_drain(zt_ctx *c, size_t max,
     for (size_t done = 0; done < max;) {
         ssize_t r = read(c->serial.fd, buf, sizeof buf);
         if (r > 0) {
+            pcapng_now(c, false, buf, (size_t)r);
             sink(c, buf, (size_t)r);
             done += (size_t)r;
             continue;

@@ -99,9 +99,11 @@ void trickle_send(zt_ctx *c, const unsigned char *buf, size_t n) {
     log_write_tx(c, buf, n);
     http_broadcast_tx(c, buf, n);
     struct timespec d = {0, ZT_FLUSH_DELAY_US * 1000L};
-    struct timespec t_progress;
+    struct timespec t_progress, start;
+    size_t          i = 0;
+    clock_gettime(CLOCK_REALTIME, &start);
     now(&t_progress);
-    for (size_t i = 0; i < n; i++) {
+    for (; i < n; i++) {
         for (;;) {
             ssize_t w = write(c->serial.fd, &buf[i], 1);
             if (w == 1) {
@@ -127,6 +129,7 @@ void trickle_send(zt_ctx *c, const unsigned char *buf, size_t n) {
         if (i + 1 < n) nanosleep(&d, NULL);
     }
 out:
+    pcapng_packet(c, true, &start, buf, i);
     free(heap);
 }
 
@@ -143,8 +146,11 @@ void direct_send(zt_ctx *c, const unsigned char *buf, size_t n) {
     struct timespec t_progress;
     now(&t_progress);
     while (off < n) {
+        struct timespec start;
+        clock_gettime(CLOCK_REALTIME, &start);
         ssize_t w = write(c->serial.fd, buf + off, n - off);
         if (w > 0) {
+            pcapng_packet(c, true, &start, buf + off, (size_t)w);
             c->core.tx_bytes += (uint64_t)w;
             off += (size_t)w;
             now(&t_progress); /* progress resets the stall deadline */

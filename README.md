@@ -64,6 +64,7 @@ is the `main` branch; the [changelog](CHANGELOG.md) says what is not released ye
 | Packet decoders (COBS / SLIP / HDLC) + CRC      |      —       |      —       |      —       |      —       |      ✓       |
 | JSON logs                                       |      —       |      —       |      —       |      —       |      ✓       |
 | CAN bus view, through an slcan adapter          |      —       |      —       |      —       |      —       |      ✓       |
+| Recording for Wireshark, both directions          |      —       |      —       |      —       |      —       |      ✓       |
 | View in a web browser                           |      —       |      —       |      —       |      —       |      ✓       |
 
 ✓ yes · partly, or via an external tool — no

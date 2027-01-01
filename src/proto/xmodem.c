@@ -112,6 +112,7 @@ static int get(zt_ctx *c, int ms) {
         }
         ssize_t n = read(c->serial.fd, c->xfer.buf, sizeof c->xfer.buf);
         if (n > 0) {
+            pcapng_now(c, false, c->xfer.buf, (size_t)n);
             c->xfer.pos = 0;
             c->xfer.len = (size_t)n;
             c->core.rx_bytes += (uint64_t)n;
@@ -128,8 +129,11 @@ static int get(zt_ctx *c, int ms) {
 
 static int put_raw(zt_ctx *c, const unsigned char *p, size_t n) {
     while (n > 0) {
+        struct timespec start;
+        clock_gettime(CLOCK_REALTIME, &start);
         ssize_t w = write(c->serial.fd, p, n);
         if (w > 0) {
+            pcapng_packet(c, true, &start, p, (size_t)w);
             p += w;
             n -= (size_t)w;
             c->core.tx_bytes += (uint64_t)w;
@@ -168,7 +172,8 @@ static int put1(zt_ctx *c, unsigned char b) {
 static void send_cancel(zt_ctx *c) {
     static const unsigned char s[] = {XM_CAN, XM_CAN, XM_CAN, XM_CAN, XM_CAN,
                                       XM_BS,  XM_BS,  XM_BS,  XM_BS,  XM_BS};
-    if (c->serial.fd >= 0) (void)!write(c->serial.fd, s, sizeof s);
+    ssize_t                    w   = c->serial.fd >= 0 ? write(c->serial.fd, s, sizeof s) : 0;
+    if (w > 0) pcapng_now(c, true, s, (size_t)w);
 }
 
 /* Throw away input until the line has been quiet for @p ms. */

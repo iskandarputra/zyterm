@@ -36,6 +36,7 @@ complete -c zyterm -l mute-inf -d 'hide <inf> lines'
 complete -c zyterm -l dump -d 'capture to stdout for N seconds' -x
 complete -c zyterm -l replay -d 'replay a capture' -r -F
 complete -c zyterm -l replay-speed -d 'replay speed' -x
+complete -c zyterm -l pcapng -d 'record for Wireshark' -r -F
 complete -c zyterm -l rec -d 'record an asciinema cast' -r -F
 complete -c zyterm -l diff -d 'compare two captures' -r -F
 complete -c zyterm -l script -d 'run a script' -r -F

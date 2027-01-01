@@ -156,6 +156,7 @@ static void usage(const char *a0) {
     help_row(fp, tty, NULL, "--dump", "<sec>", "headless capture for N seconds (0 = forever)");
     help_row(fp, tty, NULL, "--replay", "<file>", "replay a capture through the UI");
     help_row(fp, tty, NULL, "--replay-speed", "<x>", "speed multiplier (default 1.0, 0 = max)");
+    help_row(fp, tty, NULL, "--pcapng", "<file>", "record both directions for Wireshark");
     help_row(fp, tty, NULL, "--rec", "<file>", "record session as asciinema cast v2");
     help_cont(fp, tty, "play back with: asciinema play <file>");
     fputc('\n', fp);
@@ -348,6 +349,7 @@ static void ensure_stdin_fd(void) {
  * --attach / --diff / -h / -V / --profile-save early returns previously did
  * only partially, leaking the rest under embedded reuse (ZT-018, INVARIANTS §1). */
 static void cleanup_ctx(zt_ctx *c) {
+    pcapng_close(c);
     can_free(c);
     scrollback_free(c);
     history_free(c);
@@ -443,6 +445,7 @@ int zyterm_main(int argc, char **argv) {
         OPT_RTS,
         OPT_RS485,
         OPT_CAN,
+        OPT_PCAPNG,
         OPT_SCRIPT,
         OPT_SCRIPT_CHECK,
         OPT_TAKE,
@@ -508,6 +511,7 @@ int zyterm_main(int argc, char **argv) {
         {"rts", required_argument, NULL, OPT_RTS},
         {"rs485", optional_argument, NULL, OPT_RS485},
         {"can", required_argument, NULL, OPT_CAN},
+        {"pcapng", required_argument, NULL, OPT_PCAPNG},
         {"script", required_argument, NULL, OPT_SCRIPT},
         {"script-check", required_argument, NULL, OPT_SCRIPT_CHECK},
         {"take", no_argument, NULL, OPT_TAKE},
@@ -564,6 +568,7 @@ int zyterm_main(int argc, char **argv) {
     const char   *log_path          = NULL;
     const char   *profile_save_name = NULL;
     const char   *attach_name       = NULL;
+    const char   *pcap_path         = NULL;
     const char   *script_path       = NULL;
     bool          attach_take = false, headless = false;
     int           dump_secs = -1;
@@ -744,6 +749,7 @@ int zyterm_main(int argc, char **argv) {
             if (bad) zt_die("zyterm: --can: can't use \"%s\"", bad);
             break;
         }
+        case OPT_PCAPNG: pcap_path = optarg; break;
         case OPT_SCRIPT: script_path = optarg; break;
         case OPT_SCRIPT_CHECK: {
             int rc = script_check(optarg);
@@ -882,6 +888,7 @@ int zyterm_main(int argc, char **argv) {
 
     /* replay mode: no device needed */
     if (c.core.replay_path) {
+        if (pcap_path) zt_die("zyterm: --pcapng needs a port; a replay has none");
         /* A prior --profile may have strdup'd a device into c.serial.device;
          * free it before aliasing the non-heap replay_path so it isn't leaked
          * under embedded reuse (ZT-048; the ZT-016 free-before-assign twin). */
@@ -1034,6 +1041,11 @@ int zyterm_main(int argc, char **argv) {
             zt_warn("zyterm: --metrics %s: %s", c.net.metrics_path, strerror(errno));
         if (c.ext.filter_cmd && filter_start(&c, c.ext.filter_cmd) != 0)
             zt_warn("zyterm: --filter: %s", strerror(errno));
+    }
+    if (pcap_path && pcapng_open(&c, pcap_path) != 0) {
+        if (errno == EEXIST)
+            zt_die("zyterm: --pcapng %s exists and is not a pcapng file", pcap_path);
+        zt_die("zyterm: --pcapng %s: %s", pcap_path, strerror(errno));
     }
     can_open(&c);
     /* The reader thread dups c.serial.fd; only start it once we hold a live
