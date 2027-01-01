@@ -21,12 +21,11 @@ That's pretty much it. You get a live HUD, scrollback, and search out of the box
 
 ## Why zyterm?
 
-`screen`, `minicom` and `picocom` already cover the basics well. `screen`'s copy
-mode has regex scrollback search; `minicom` has a searchable scrollback window.
-Use either if that is what you need.
+`screen`, `minicom`, `picocom` and `tio` already cover the basics well. If you want the safe choice,
+use `tio` for everyday serial work, or `screen` for sessions that must outlive your terminal.
 
-zyterm covers what they don't: a live HUD with throughput, framing and CRC
-decoders, structured JSONL logs, a browser bridge, and a render path that treats
+zyterm puts a few things in one place: scrollback you can search, an input line the device can't
+print over, framing and CRC decoders, JSONL logs, a browser bridge, and a render path that treats
 device bytes as untrusted.
 
 What you get:
@@ -39,46 +38,53 @@ What you get:
 
 ### How it compares
 
-Every cell below was checked against that tool's own manual page at the version
-named. The rows zyterm **loses** are listed first.
+Checked against each tool's manual and source at the version named. Doubtful cells
+were tested by running the Ubuntu packages on simulated ports (2027-01-01). The rows
+zyterm **loses** come first.
 
-|                                              | minicom 2.10 | picocom 3.1 | screen 4.09 | tio 3.9 | zyterm 1.6.0 |
-| -------------------------------------------- | :----------: | :---------: | :---------: | :-----: | :----------: |
-| In your distro's repositories                |      ✓       |      ✓      |      ✓      |    ✓    |      —       |
-| Terminal emulation (ANSI / VT100)            |      ✓       |      —      |      ✓      |    —    |      —       |
-| Case-insensitive scrollback search           |      ✓       |      —      |      ✓      |    —    |      —       |
-| A scripting language for automation          |      ✓       |      ·      |      —      |    ✓    |      ·       |
-| File transfer without external tools         |      —       |      —      |      —      |    ✓    |      —       |
-| Scrollback search, built in                  |      ✓       |      —      |      ✓      |    —    |      ✓       |
-| Detach and reattach a session                |      —       |      —      |      ✓      |    —    |      ✓       |
-| Reconnects when the device drops             |      —       |      —      |      —      |    ✓    |      ✓       |
-| Line timestamps in logs                      |      —       |      —      |      —      |    ✓    |      ✓       |
-| Live throughput HUD with sparkline           |      ·       |      —      |      —      |    ·    |      ✓       |
-| Connects out to `tcp://` / `telnet://`       |      —       |      —      |      —      |    —    |      ✓       |
-| Framing decoders (COBS / SLIP / HDLC) + CRC  |      —       |      —      |      —      |    —    |      ✓       |
-| JSONL structured logs                        |      —       |      —      |      —      |    —    |      ✓       |
-| HTTP / SSE / WebSocket browser bridge        |      —       |      —      |      —      |    —    |      ✓       |
+|                                                 | minicom 2.10 | picocom 3.1  | screen 4.9.1 |   tio 3.9    | zyterm 1.6.0 |
+| ----------------------------------------------- | :----------: | :----------: | :----------: | :----------: | :----------: |
+| Full-screen programs on the board (`vi`, menus) |      ✓       |      ✓       |      ✓       |      ✓       |      ·       |
+| In your distro's repositories                   |      ✓       |      ✓       |      ✓       |      ✓       |      —       |
+| Packaged for macOS (Homebrew)                   |      ✓       |      ✓       |      ✓       |      ✓       |      —       |
+| Scripting, to automate a session                |      ✓       |      ·       |      ·       |      ✓       |      ·       |
+| Sending and receiving files                     |      ·       |      ·       |      ·       |      ✓       |      —       |
+| Setting DTR and RTS by hand                     |      ·       |      ✓       |      —       |      ✓       |      —       |
+| RS-485 mode                                     |      ✓       |      —       |      —       |      ✓       |      —       |
+| Session survives closing the terminal           |      —       |      —       |      ✓       |      —       |      —       |
+| Search back through the output                  |      ✓       |      —       |      ✓       |      —       |      ✓       |
+| Search that ignores upper and lower case        |      ✓       |      —       |      ✓       |      —       |      —       |
+| Reconnects when the device drops                |      ✓       |      —       |      —       |      ✓       |      ✓       |
+| A second terminal can join the session          |      —       |      —       |      ✓       |      ✓       |      ✓       |
+| Timestamp on each line of the log               |      ✓       |      —       |      ·       |      ✓       |      ✓       |
+| Hex view of the output                          |      ✓       |      ·       |      —       |      ✓       |      ✓       |
+| Connects out over the network                   |      ·       |      —       |      ·       |      —       |      ✓       |
+| Live data rate on screen                        |      —       |      —       |      —       |      ·       |      ✓       |
+| Packet decoders (COBS / SLIP / HDLC) + CRC      |      —       |      —       |      —       |      —       |      ✓       |
+| JSON logs                                       |      —       |      —       |      —       |      —       |      ✓       |
+| View in a web browser                           |      —       |      —       |      —       |      —       |      ✓       |
 
-✓ first-class · partial, or via an external tool — not supported
+✓ yes · partly, or via an external tool — no
 
 Notes on the close calls:
 
-- **Scrollback search** — `screen` wins outright (`/` and `?` vi search, `n`/`N`,
-  plus Emacs incremental search over its history buffer). `minicom` has `s` and
-  `S` for case-sensitive and case-insensitive search in its scrollback window.
-  zyterm's is a plain `strstr` (`src/tui/search.c`).
-- **Terminal emulation** — `minicom` and `screen` interpret ANSI/VT100. zyterm
-  deliberately does not; device escapes are neutralized by policy and only SGR
-  colour is allowed back through a bounded parser
-  ([INVARIANTS §6](docs/invariants/INVARIANTS.md)). Given up on purpose.
-- **Scripting** — `minicom` ships `runscript` (swappable for `expect` or a
-  shell); `tio` embeds Lua. zyterm has event hooks and `--filter`, which is not
-  the same thing.
-- **Reconnect** — `tio` does this by default too, with its own device-lookup
-  strategies. zyterm is not first here.
-- **Portability** — `tio` ships macOS builds and a Homebrew formula; `picocom`'s
-  README says it moves to other Unix-like systems with minor changes. zyterm is
-  Linux-only, on purpose.
+- **Full-screen programs** — the others let the device draw the whole screen. zyterm
+  neutralizes those escapes by policy ([INVARIANTS §6](docs/invariants/INVARIANTS.md)).
+  Raw passthrough (`Ctrl+A G`) forwards them, but line by line and under the status bar.
+- **Closing the terminal** — only `screen` keeps the session alive. `--detach` lets a second
+  terminal join, but the session ends with the first one. `tio --socket` is equivalent.
+- **Reconnect** — on by default in `minicom` and `tio` too. `minicom` waits for the same device
+  name; `tio --auto-connect` and zyterm's `--port-glob` / `--match-vid-pid` can find a new one.
+- **Search** — `screen` is best (`/`, `?`, incremental, `ignorecase`). `minicom` has `s` and `S`.
+  zyterm's is a plain, case-sensitive substring match.
+- **Scripting** — `minicom` ships `runscript`, `tio` embeds Lua. `picocom` has `--initstring` and
+  external commands, `screen` has `-X stuff`, zyterm has event hooks and `--filter`.
+- **File transfer** — `tio` has XMODEM and YMODEM built in; `minicom`, `picocom` and `screen` call
+  tools such as `lrzsz`. Nothing in zyterm starts a transfer yet (ZT-078).
+- **Network** — `minicom` opens raw `tcp:` (undocumented), `screen` opens telnet, zyterm does both.
+  `tio --socket` listens instead of connecting out.
+- **Partial cells** — `screen` stamps its log only after inactivity; `picocom` maps characters to
+  hex; `minicom` can drop DTR to hang up; `tio` prints byte totals on request.
 
 ## Quick Start
 

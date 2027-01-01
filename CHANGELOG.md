@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Quieter start-up message, prompts, log-level colours, timestamps, scrollbar and hex dump. Colours
   follow what the terminal supports: truecolor, 256, 16 or none.
 
+### Documentation
+- Corrected the README comparison. `minicom` does reconnect, timestamp its log and open TCP
+  connections, `tio --socket` shares a session, and zyterm's `--detach` does not survive closing the
+  terminal. Rows where the other tools are ahead were added.
+
 ### Fixed
 - The status bar no longer overlaps itself or spills onto the output on narrow terminals (ZT-080).
 - The throughput sparkline and the count of lost `--threaded` bytes, both documented, are now

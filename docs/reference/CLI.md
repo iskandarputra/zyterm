@@ -108,7 +108,7 @@ See [design/FRAMING_AND_CRC](../design/FRAMING_AND_CRC.md) for the decoder inter
 
 | Flag | Argument | Default | Behaviour |
 | --- | --- | --- | --- |
-| `--detach` | `<name>` | — | Expose the live session on an `AF_UNIX` socket so another zyterm can attach. Attached clients see device output and can type; the socket is removed on exit. |
+| `--detach` | `<name>` | — | Expose the live session on an `AF_UNIX` socket so another zyterm can attach. It stays in the foreground: closing its terminal ends the session. Attached clients see device output and can type; the socket is removed on exit. |
 | `--attach` | `<name>` | — | Attach to a detached session as a read-write tty; **exits when the session ends** without opening a device (`src/main.c:596`). |
 | `--filter` | `<cmd>` | — | Pipe RX through `sh -c <cmd>` before display, e.g. `--filter 'grep -v noise'` (`src/main.c:578`, `:749`). |
 | `--diff` | `<a> <b>` | — | Diff two capture files and exit; consumes the next positional arg as `<b>` (`src/main.c:619`). See [modes](#exit--non-interactive-modes). |

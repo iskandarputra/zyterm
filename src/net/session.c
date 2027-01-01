@@ -2,16 +2,16 @@
  * @file session.c
  * @brief Detach/attach over a named UNIX socket.
  *
- * `zyterm --detach NAME` keeps the serial connection alive in a
- * background process, accepts clients on `/tmp/zyterm.<NAME>.sock`,
- * relays RX to each attached client and forwards client-sent bytes to
- * the device.
+ * `zyterm --detach NAME` shares the running session: it accepts clients on
+ * a per-user UNIX socket, relays RX to each attached client and forwards
+ * client-sent bytes to the device. It does not go to the background; the
+ * session ends when this process does, for example when its terminal closes.
  *
  * `zyterm --attach NAME` connects to that socket, forwards stdin raw
  * bytes, and prints RX bytes raw. Multiple attached clients see the
  * same multiplexed RX stream.
  *
- * The detached process owns all rendering and line editing; the
+ * The sharing process owns all rendering and line editing; the
  * attach path is a transparent byte pipe.
  *
  * @author  Iskandar Putra (www.iskandarputra.com)
