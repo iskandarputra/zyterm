@@ -184,8 +184,14 @@ static void test_send(void) {
     ASSERT(!g_tx[0] && strstr(c.tui.flash, "fd="), "FD without FD");
     type("C\rS0\rO\r");
     ASSERT(!g_tx[0], "no way to send commands to the adapter");
+    c.serial.fd = open("/dev/null", O_RDWR);
+    ASSERT(xfer_run(&c, ZT_XFER_XMODEM, true, "/etc/passwd") == -1 &&
+               !strcmp(c.xfer.err, "not with --can"),
+           "no file transfer past the check");
     can_close(&c);
     ASSERT(!strcmp(g_tx, "C\r"), "closed at the end");
+    close(c.serial.fd);
+    c.serial.fd = -1;
 }
 
 int main(void) {

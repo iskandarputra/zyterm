@@ -9,11 +9,9 @@
 #include "zt_ctx.h"
 #include "zt_internal.h"
 
-#include <fcntl.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <unistd.h>
 
 static void sent(zt_ctx *c, const unsigned char *buf, size_t n) {
     if (can_tx(c, buf, n)) abort(); /* only the adapter's own commands come here */
@@ -24,10 +22,6 @@ int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     static zt_ctx c;
     static int    once;
     if (!once++) {
-        int nul = open("/dev/null", O_WRONLY | O_CLOEXEC);
-        dup2(nul, STDERR_FILENO);
-        dup2(nul, STDOUT_FILENO);
-        close(nul);
         c.core.tx_direct = sent;
         c.log.fd         = -1;
     }

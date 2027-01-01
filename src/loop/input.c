@@ -249,6 +249,10 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         break;
     }
     case 'A': {
+        if (c->proto.can) {
+            set_flash(c, "not with --can");
+            break;
+        }
         /* Pause before close so the worker doesn't keep filling its
          * ring from the dup we're about to invalidate. autobaud_probe
          * unpauses on its own exit paths. */
@@ -425,6 +429,10 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         return;
     case 'F': /* NOTE: lowercase 'f' is already flow-control above.
                * Uppercase F cycles framing mode. */
+        if (c->proto.can) {
+            set_flash(c, "not with --can");
+            break;
+        }
         c->proto.mode = (c->proto.mode + 1) % ZT_FRAME__COUNT;
         framing_reset(c);
         set_flash(c, "frame mode: %s", framing_name(c->proto.mode));
@@ -565,6 +573,7 @@ static bool settings_handle_serial(zt_ctx *c, unsigned char k) {
         return true;
     case 'g':
     case 'G':
+        if (c->proto.can) return true;
         c->proto.mode = (c->proto.mode + 1) % ZT_FRAME__COUNT;
         framing_reset(c);
         return true;
