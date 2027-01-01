@@ -106,6 +106,8 @@ static void usage(const char *a0) {
 
     /* Usage */
     fprintf(fp, "%sUSAGE%s\n", HEAD, RST);
+    fprintf(fp, "  %s%s%s [%sOPTIONS%s]            %schoose a port from a list%s\n", B, a0, RST,
+            FLAG, RST, MUT, RST);
     fprintf(fp, "  %s%s%s [%sOPTIONS%s] %s<DEVICE>%s\n", B, a0, RST, FLAG, RST, VAL, RST);
     fprintf(fp, "  %s%s%s --replay %s<LOGFILE>%s\n\n", B, a0, RST, VAL, RST);
 
@@ -136,6 +138,7 @@ static void usage(const char *a0) {
     help_cont(fp, tty, "rx-during-tx, delay-before=<ms>, delay-after=<ms>");
     help_row(fp, tty, NULL, "--reconnect", "", "auto-reopen on hang-up (default ON)");
     help_row(fp, tty, NULL, "--no-reconnect", "", "exit on serial hang-up");
+    help_row(fp, tty, NULL, "--list", "", "print the serial ports of this computer and exit");
     help_row(fp, tty, NULL, "--no-lock", "", "open a port another program has locked");
     help_row(fp, tty, NULL, "--port-glob", "<pat>", "re-resolve device on each reconnect");
     help_cont(fp, tty, "e.g. \"/dev/ttyUSB*\"; <DEVICE> becomes optional");
@@ -463,6 +466,7 @@ int zyterm_main(int argc, char **argv) {
         OPT_RECONNECT,
         OPT_NO_RECONNECT,
         OPT_NO_LOCK,
+        OPT_LIST,
         OPT_WATCH,
         OPT_WATCH_BEEP,
         OPT_LOG_MAX,
@@ -531,6 +535,7 @@ int zyterm_main(int argc, char **argv) {
         {"reconnect", no_argument, NULL, OPT_RECONNECT},
         {"no-reconnect", no_argument, NULL, OPT_NO_RECONNECT},
         {"no-lock", no_argument, NULL, OPT_NO_LOCK},
+        {"list", no_argument, NULL, OPT_LIST},
         {"watch", required_argument, NULL, OPT_WATCH},
         {"watch-beep", no_argument, NULL, OPT_WATCH_BEEP},
         {"log-max-kb", required_argument, NULL, OPT_LOG_MAX},
@@ -770,6 +775,11 @@ int zyterm_main(int argc, char **argv) {
             cleanup_ctx(&c);
             return rc;
         }
+        case OPT_LIST: {
+            int rc = port_print_list();
+            cleanup_ctx(&c);
+            return rc;
+        }
         case OPT_TAKE: attach_take = true; break;
         case OPT_HEADLESS: headless = true; break;
         case OPT_SESSIONS: {
@@ -934,13 +944,23 @@ int zyterm_main(int argc, char **argv) {
     } else if (optind >= argc) {
         /* No positional device — accept it only when discovery hints are
          * present, in which case we resolve a real path before opening. */
-        if (!c.serial.port_glob && !c.serial.match_vid && !c.serial.match_pid) {
+        bool  hints = c.serial.port_glob || c.serial.match_vid || c.serial.match_pid;
+        char *found = NULL;
+        if (hints) {
+            found = port_discover(c.serial.port_glob, c.serial.match_vid, c.serial.match_pid);
+            if (!found) zt_die("zyterm: no device matched --port-glob / --match-vid-pid");
+        } else if (isatty(STDIN_FILENO) && isatty(STDOUT_FILENO)) {
+            install_signals();
+            found = port_pick(&c);
+            if (!found) {
+                cleanup_ctx(&c);
+                return 0;
+            }
+        } else {
             usage(argv[0]);
             cleanup_ctx(&c);
             return 2;
         }
-        char *found = port_discover(c.serial.port_glob, c.serial.match_vid, c.serial.match_pid);
-        if (!found) zt_die("zyterm: no device matched --port-glob / --match-vid-pid");
         free((void *)c.serial.device); /* a --profile may have set a heap copy (ZT-016) */
         c.serial.device = found;
     } else {

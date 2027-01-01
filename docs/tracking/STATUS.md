@@ -27,6 +27,7 @@ absent or marked deferred below is not a working feature.
 | File transfer | ✅ | `Ctrl+A u` / `U`, `--send`, `--receive` (`src/loop/xfer.c`). XMODEM and YMODEM built in (`src/proto/xmodem.c`), ZMODEM through `lrzsz`. Checked both ways against `lrzsz` on simulated ports, not yet on a board. |
 | Control lines, RS-485 | ✅ | `--dtr`, `--rts`, `Ctrl+A w`; `--rs485` (`src/serial/lines.c`). DTR/RTS checked against the Linux 16550 driver in QEMU, RS-485 against a simulated driver only. |
 | Autobaud | ✅ | `--autobaud` flag and `Ctrl+A A` probe. |
+| Port list | ✅ | Plain `zyterm` and `--list` (`src/tui/picker.c`, `port_list` in `src/serial/port_discover.c`). On macOS it shows names only. Tried with emulated USB adapters. |
 | Reconnect & discovery | ✅ | On by default ([ADR-0004](../decisions/0004-reconnect-on-by-default.md)); `--no-reconnect`, `--port-glob`, `--match-vid-pid` (`src/serial/port_discover.c`). |
 | Threaded reader | ✅ | `--threaded` SPSC ring reader (`src/loop/rx_thread.c`). |
 | Line-ending mapping | ✅ | `--map-in` / `--map-out` (`none\|cr\|lf\|crlf\|cr-crlf\|lf-crlf`) — `src/proto/line_endings.c`. |

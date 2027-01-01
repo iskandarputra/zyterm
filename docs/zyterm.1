@@ -3,11 +3,14 @@
 zyterm \- high-performance RTOS serial terminal
 .SH SYNOPSIS
 .B zyterm
-[\fIoptions\fR] \fIdevice\fR
+[\fIoptions\fR] [\fIdevice\fR]
 .br
 .B zyterm
 \fB\-\-replay\fR \fIlogfile\fR
 .SH DESCRIPTION
+Without a \fIdevice\fR, in a terminal, zyterm shows a list of the serial ports to
+choose from.
+.PP
 .B zyterm
 is a fast, single-binary serial terminal for embedded / RTOS development on
 Linux. It targets parity with \fBminicom\fR(1), \fBpicocom\fR(1) and
@@ -107,6 +110,10 @@ Turn on the kernel's RS-485 mode. \fIopts\fR is a comma-separated list of
 \fBrts\-on\-send\fR (default), \fBrts\-after\-send\fR, \fBrx\-during\-tx\fR,
 \fBdelay\-before=\fIms\fR and \fBdelay\-after=\fIms\fR. Needs driver support;
 options the driver ignores are named.
+.TP
+.B \-\-list
+Print the serial ports of this computer, one per line, and exit: path, USB id,
+product, maker and serial number, separated by tabs.
 .TP
 .B \-\-no\-lock
 Open the port even if another program, such as minicom, has locked it.

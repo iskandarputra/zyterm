@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Homebrew: `brew install iskandarputra/zyterm/zyterm`, on Linux and on macOS (beta).
+- Plain `zyterm` opens a list of serial ports with the name of each adapter. An adapter that is plugged in
+  while the list is open appears at once. `--list` prints the same for scripts.
 - zyterm locks the port it opens, and says so when another program already has it. Before, both got a part
   of the data. `--no-lock` opens the port anyway.
 

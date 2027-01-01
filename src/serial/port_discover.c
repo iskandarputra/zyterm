@@ -25,6 +25,7 @@
 #include "zyterm/internal/serial.h"
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <glob.h>
@@ -33,6 +34,15 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+/* Where the system describes its ports. Only tests change these. */
+static const char *s_sys = "/sys/class/tty";
+static const char *s_dev = "/dev";
+
+void               port_set_roots(const char *sys, const char *dev) {
+    s_sys = sys ? sys : "/sys/class/tty";
+    s_dev = dev ? dev : "/dev";
+}
 
 /* ── sysfs reader ─────────────────────────────────────────────────────── */
 
@@ -47,6 +57,23 @@ static uint16_t read_sysfs_hex(const char *path) {
     return (uint16_t)strtoul(buf, NULL, 16);
 }
 
+/** Read a text attribute. The text comes from the device, and it goes to the
+ *  terminal and into file names: only printable ASCII gets through. */
+static void read_sysfs_text(const char *dir, const char *name, char *out, size_t cap) {
+    char path[PATH_MAX];
+    out[0] = '\0';
+    if ((size_t)snprintf(path, sizeof path, "%s/%s", dir, name) >= sizeof path) return;
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) return;
+    ssize_t n = read(fd, out, cap - 1);
+    close(fd);
+    while (n > 0 && isspace((unsigned char)out[n - 1]))
+        n--;
+    out[n > 0 ? n : 0] = '\0';
+    for (char *p = out; *p; p++)
+        if (*p < 0x20 || *p > 0x7E) *p = '?';
+}
+
 /** Resolve `/sys/class/tty/<name>/device` to a canonical path and walk
  *  upward until a directory containing both `idVendor` and `idProduct`
  *  is found (the USB device node). Writes the directory into @c out and
@@ -57,7 +84,7 @@ static int find_usb_ancestor(const char *device_path, char *out, size_t out_cap)
     base             = base ? base + 1 : device_path;
 
     char link[PATH_MAX];
-    int  k = snprintf(link, sizeof link, "/sys/class/tty/%s/device", base);
+    int  k = snprintf(link, sizeof link, "%s/%s/device", s_sys, base);
     if (k < 0 || (size_t)k >= sizeof link) return -1;
 
     char real[PATH_MAX];
@@ -152,6 +179,116 @@ char *port_discover(const char *glob_pat, uint16_t vid, uint16_t pid) {
     }
     globfree(&gb);
     return winner;
+}
+
+/* ── the list of ports ────────────────────────────────────────────────── */
+
+void port_describe(const char *path, zt_port *p) {
+    memset(p, 0, sizeof *p);
+    snprintf(p->path, sizeof p->path, "%s", path);
+    p->usable = access(path, R_OK | W_OK) == 0;
+    p->iface  = -1;
+
+    /* /dev/serial/by-id/... is a link to the port the system describes. */
+    char        real[PATH_MAX], usb[PATH_MAX], hex[8];
+    const char *dev = realpath(path, real) ? real : path;
+    if (find_usb_ancestor(dev, usb, sizeof usb) != 0) return;
+    read_sysfs_text(usb, "product", p->product, sizeof p->product);
+    read_sysfs_text(usb, "manufacturer", p->maker, sizeof p->maker);
+    read_sysfs_text(usb, "serial", p->serial, sizeof p->serial);
+    read_sysfs_text(usb, "idVendor", hex, sizeof hex);
+    p->vid = (uint16_t)strtoul(hex, NULL, 16);
+    read_sysfs_text(usb, "idProduct", hex, sizeof hex);
+    p->pid            = (uint16_t)strtoul(hex, NULL, 16);
+    const char *where = strrchr(usb, '/');
+    snprintf(p->socket, sizeof p->socket, "%.31s", where ? where + 1 : usb);
+
+    /* An adapter with several ports has one USB interface for each. It is a
+     * folder between the port and the adapter. */
+    char link[PATH_MAX], dir[PATH_MAX];
+    dev = strrchr(dev, '/') ? strrchr(dev, '/') + 1 : dev;
+    if ((size_t)snprintf(link, sizeof link, "%s/%s/device", s_sys, dev) >= sizeof link ||
+        !realpath(link, dir))
+        return;
+    while (strlen(dir) > strlen(usb)) {
+        read_sysfs_text(dir, "bInterfaceNumber", hex, sizeof hex);
+        if (hex[0]) {
+            p->iface = (int)strtol(hex, NULL, 16);
+            break;
+        }
+        *strrchr(dir, '/') = '\0';
+    }
+}
+
+#if defined(__linux__)
+/* Is there hardware behind this entry? The kernel lists consoles and 32 legacy
+ * ports that do not exist; those have no device, or the type "unknown". */
+static bool is_port(const char *name) {
+    char dir[PATH_MAX], type[8];
+    if ((size_t)snprintf(dir, sizeof dir, "%s/%s/device", s_sys, name) >= sizeof dir ||
+        access(dir, F_OK) != 0)
+        return false;
+    *strrchr(dir, '/') = '\0';
+    read_sysfs_text(dir, "type", type, sizeof type);
+    return strcmp(type, "0") != 0;
+}
+#endif
+
+/* USB adapters first, then by name, with ttyUSB10 after ttyUSB9. */
+static int by_name(const void *pa, const void *pb) {
+    const zt_port *a = pa, *b = pb;
+    if (!a->vid != !b->vid) return a->vid ? -1 : 1;
+    size_t la = strlen(a->path), lb = strlen(b->path);
+    size_t da = la, db = lb;
+    while (da && isdigit((unsigned char)a->path[da - 1]))
+        da--;
+    while (db && isdigit((unsigned char)b->path[db - 1]))
+        db--;
+    if (da == db && !strncmp(a->path, b->path, da) && la != lb) return la < lb ? -1 : 1;
+    return strcmp(a->path, b->path);
+}
+
+int port_list(zt_port *out, int max) {
+    char path[PATH_MAX];
+    int  n = 0;
+#if defined(__linux__)
+    DIR *d = opendir(s_sys);
+    if (!d) return 0;
+    for (struct dirent *e; (e = readdir(d)) && n < max;) {
+        if (e->d_name[0] == '.' || !is_port(e->d_name)) continue;
+        if ((size_t)snprintf(path, sizeof path, "%s/%s", s_dev, e->d_name) >= sizeof path ||
+            access(path, F_OK) != 0)
+            continue;
+        port_describe(path, &out[n++]);
+    }
+    closedir(d);
+#else
+    /* The names tell the adapter and often its serial number. More than that is
+     * only available through IOKit, which zyterm does not link. */
+    glob_t g = {0};
+    snprintf(path, sizeof path, "%s/cu.*", s_dev);
+    if (glob(path, 0, NULL, &g) == 0)
+        for (size_t i = 0; i < g.gl_pathc && n < max; i++) {
+            const char *p = g.gl_pathv[i];
+            if (strstr(p, "Bluetooth") || strstr(p, "debug-console") || strstr(p, "wlan-debug"))
+                continue;
+            port_describe(p, &out[n++]);
+        }
+    globfree(&g);
+#endif
+    qsort(out, (size_t)n, sizeof *out, by_name);
+    return n;
+}
+
+const char *port_title(const zt_port *p, char *buf, size_t cap) {
+    int n = snprintf(buf, cap, "%s", p->product[0] ? p->product : p->vid ? "USB adapter" : "");
+    if (p->maker[0] && !strstr(p->product, p->maker) && n >= 0 && (size_t)n < cap)
+        n += snprintf(buf + n, cap - (size_t)n, ", %s", p->maker);
+    if (p->iface > 0 && n >= 0 && (size_t)n < cap)
+        n += snprintf(buf + n, cap - (size_t)n, ", port %d", p->iface);
+    if (p->serial[0] && n >= 0 && (size_t)n < cap)
+        snprintf(buf + n, cap - (size_t)n, "  #%s", p->serial);
+    return buf;
 }
 
 /* ── re-resolve current device path ───────────────────────────────────── */
