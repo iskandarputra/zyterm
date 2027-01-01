@@ -234,32 +234,20 @@ bool dialog_page_key(zt_ctx *c, const unsigned char *buf, size_t n) {
 }
 
 #define ROWS(a) a, (int)(sizeof(a) / sizeof((a)[0]))
-#define HEAD(s)                                                                                \
-    { .label = (s), .heading = true }
 
 /* Ctrl+A menu: the commands worth a reminder. Ctrl+A ? lists all of them. */
 void draw_cmd_popup(zt_ctx *c) {
     static const zt_row rows[] = {
-        HEAD("Session"),
-        {.key = "q", .label = "quit"},
-        {.key = "p", .label = "pause or resume"},
-        {.key = "c", .label = "clear screen"},
-        {.key = "s", .label = "show stats"},
-        {.key = "b", .label = "send break"},
-        {.key = "r", .label = "reconnect"},
-        HEAD("View"),
-        {.key = "/", .label = "search"},
-        {.key = "h", .label = "hex"},
-        {.key = "t", .label = "timestamps"},
-        {.key = "e", .label = "local echo"},
-        {.key = "m", .label = "mouse capture"},
-        HEAD("Log"),
-        {.key = "l", .label = "start or stop"},
-        {.key = "n", .label = "rename"},
-        HEAD("More"),
-        {.key = "f", .label = "flow control"},
-        {.key = "a", .label = "send ctrl+a"},
-        {.key = "o", .label = "settings"},
+        {.label = "Session", .heading = true},    {.key = "q", .label = "quit"},
+        {.key = "p", .label = "pause or resume"}, {.key = "c", .label = "clear screen"},
+        {.key = "s", .label = "show stats"},      {.key = "b", .label = "send break"},
+        {.key = "r", .label = "reconnect"},       {.label = "View", .heading = true},
+        {.key = "/", .label = "search"},          {.key = "h", .label = "hex"},
+        {.key = "t", .label = "timestamps"},      {.key = "e", .label = "local echo"},
+        {.key = "m", .label = "mouse capture"},   {.label = "Log", .heading = true},
+        {.key = "l", .label = "start or stop"},   {.key = "n", .label = "rename"},
+        {.label = "More", .heading = true},       {.key = "f", .label = "flow control"},
+        {.key = "a", .label = "send ctrl+a"},     {.key = "o", .label = "settings"},
         {.key = "?", .label = "all keys"},
     };
     c->tui.dialog_page = 0;
@@ -357,7 +345,7 @@ void draw_settings_page(zt_ctx *c) {
 /* Every key (Ctrl+A ? or k). */
 void draw_keybind_popup(zt_ctx *c) {
     static const zt_row rows[] = {
-        HEAD("After ctrl+a"),
+        {.label = "After ctrl+a", .heading = true},
         {.key = "q x", .label = "quit"},
         {.key = "p", .label = "pause"},
         {.key = "c", .label = "clear screen"},
@@ -386,18 +374,18 @@ void draw_keybind_popup(zt_ctx *c) {
         {.key = "F", .label = "frame mode"},
         {.key = "K", .label = "CRC"},
         {.key = "G", .label = "raw mode"},
-        HEAD("Typing"),
+        {.label = "Typing", .heading = true},
         {.key = "enter", .label = "send line"},
         {.key = "tab", .label = "complete"},
         {.key = "esc", .label = "clear line"},
         {.key = "\xe2\x86\x91 \xe2\x86\x93", .label = "history"},
         {.key = "\xe2\x86\x90 \xe2\x86\x92", .label = "move cursor"},
         {.key = "F1-F12", .label = "send macro"},
-        HEAD("Scrolling"),
+        {.label = "Scrolling", .heading = true},
         {.key = "pgup", .label = "older"},
         {.key = "pgdn", .label = "newer"},
         {.key = "n N", .label = "next match"},
-        HEAD("Mouse"),
+        {.label = "Mouse", .heading = true},
         {.key = "drag", .label = "select, copy"},
         {.key = "wheel", .label = "scroll"},
         {.key = "right", .label = "copy again"},
