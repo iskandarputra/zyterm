@@ -58,6 +58,9 @@ both while running.
 .BI \-\-pcapng " file"
 Record both directions for Wireshark. An existing pcapng file is continued.
 .TP
+.BR \-\-itm [=\fIport\fR]
+Show the text a Cortex-M chip prints on its SWO pin (port 0 by default).
+.TP
 .BI \-\-can " rate[,options]"
 Show a CAN bus through an slcan adapter, listening only. \fBtx\fR allows
 sending (type \fI123#DEADBEEF\fR), \fBcanable\fR is for CANable firmware,

@@ -28,6 +28,14 @@ int fkey_index(const unsigned char *buf, size_t n);
 int    fkey_index_consume(const unsigned char *buf, size_t n, size_t *out_consumed);
 size_t expand_escapes(const char *src, char *dst, size_t cap);
 
+/* ── proto/itm.c: text from a Cortex-M chip's SWO pin ──────────────────── */
+/** --itm[=port]: NULL, or the part that is wrong. */
+const char *itm_setup(zt_ctx *c, const char *spec);
+void        itm_reset(zt_ctx *c);
+/** Take the text out of @p n bytes. @p out needs @p n bytes and may be @p buf. */
+size_t itm_rx(zt_ctx *c, const unsigned char *buf, size_t n, unsigned char *out);
+void   itm_status(const zt_ctx *c, char *out, size_t cap);
+
 /* ── proto/can.c: CAN through an slcan adapter (ADR-0015) ──────────────── */
 typedef struct {
     uint32_t id;

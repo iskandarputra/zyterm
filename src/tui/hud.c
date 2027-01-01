@@ -243,10 +243,10 @@ void draw_hud(zt_ctx *c) {
     hud_item *dev  = hud_add(v, &n, P_DEVICE, false, ZT_ROLE_STRONG, "%s", short_device(c));
     dev->lead      = down ? "\xe2\x97\x8b" : "\xe2\x97\x8f"; /* ○ / ● */
     dev->lead_role = down ? ZT_ROLE_WARN : ZT_ROLE_OK;
-    char can[48];
-    if (c->proto.can) {
-        can_status(c, can, sizeof can);
-        hud_add(v, &n, P_LINE, false, ZT_ROLE_MUTED, "%s", can);
+    char bus[48];
+    if (c->proto.can || c->proto.itm.on) {
+        (c->proto.can ? can_status : itm_status)(c, bus, sizeof bus);
+        hud_add(v, &n, P_LINE, false, ZT_ROLE_MUTED, "%s", bus);
     } else if (!c->serial.is_socket && !c->core.replay_path)
         hud_add(v, &n, P_LINE, false, ZT_ROLE_MUTED, "%u %d%c%d", c->serial.baud,
                 c->serial.data_bits, toupper((unsigned char)c->serial.parity),

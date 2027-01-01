@@ -128,6 +128,7 @@ always one of the kinds above in disguise.
 - [`logging-and-capture.md`](guide/logging-and-capture.md)
 - [`automation.md`](guide/automation.md)
 - [`can.md`](guide/can.md) — reading and sending on a CAN bus through an slcan adapter.
+- [`debug-probes.md`](guide/debug-probes.md) — SWO, RTT, Bus Pirate and logic analyzers.
 - [`wireshark.md`](guide/wireshark.md) — recording both directions for Wireshark.
 - [`recipes.md`](guide/recipes.md)
 - [`troubleshooting.md`](guide/troubleshooting.md)

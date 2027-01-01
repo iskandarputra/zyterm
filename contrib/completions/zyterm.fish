@@ -45,6 +45,7 @@ complete -c zyterm -l script-check -d 'check a script and exit' -r -F
 # Protocol
 complete -c zyterm -l frame -d 'frame decoder' -x -a 'raw cobs slip hdlc lenpfx'
 complete -c zyterm -l crc -d 'frame checksum' -x -a 'none ccitt ibm crc32'
+complete -c zyterm -l itm -d 'text from a Cortex-M SWO pin'
 complete -c zyterm -l can -d 'CAN bus through an slcan adapter' -x -a '125k 250k 500k 1M 500k,tx 500k,canable'
 
 # Network

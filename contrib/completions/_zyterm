@@ -41,6 +41,7 @@ _zyterm() {
         '--script-check[check a script and exit]:file:_files'
         '--frame[frame decoder]:frame:(raw cobs slip hdlc lenpfx)'
         '--crc[frame checksum]:crc:(none ccitt ibm crc32)'
+        '--itm=-[text from a Cortex-M SWO pin]::options:(0 1)'
         '--can[CAN bus through an slcan adapter]:can:(125k 250k 500k 1M 500k,tx 500k,canable)'
         '--http[start the web view on a port]:http:'
         '--webroot[serve files from a directory]:directory:_files -/'

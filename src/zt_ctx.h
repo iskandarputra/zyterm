@@ -231,6 +231,18 @@ extern sigjmp_buf zt_g_embed_jmp;
 extern bool       zt_g_embed_jmp_armed;
 void              zt_embed_disarm(void);
 
+/** Decoder state of --itm. */
+typedef struct {
+    bool     on;
+    bool     chain;  /**< In a packet that goes on while bit 7 is set. */
+    bool     wanted; /**< The data being read is from our port. */
+    bool     text;   /**< Some text arrived. */
+    uint8_t  port, page;
+    uint8_t  left;  /**< Data bytes still to come. */
+    uint8_t  zeros; /**< Zero bytes in a row, for synchronisation. */
+    unsigned lost, others;
+} zt_itm;
+
 /**
  * @struct zt_ctx
  * @brief  Master runtime context passed to every subsystem.
@@ -545,6 +557,7 @@ typedef struct zt_ctx {
         zt_eol_state   eol_state_out;
         zt_eol_state   eol_state_in;
 
+        zt_itm         itm;      /**< --itm. See proto/itm.c.                */
         struct zt_can *can;      /**< --can, or NULL. See proto/can.c.       */
         bool           can_view; /**< The list of IDs is open (Ctrl+A i).    */
     } proto;

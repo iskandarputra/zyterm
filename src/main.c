@@ -177,6 +177,8 @@ static void usage(const char *a0) {
     help_cont(fp, tty, "lenpfx = 16-bit little-endian length prefix");
     help_row(fp, tty, NULL, "--crc", "<mode>", "trailing CRC stripped + verified per frame");
     help_cont(fp, tty, "mode: none | ccitt (16) | ibm (16) | crc32");
+    help_row(fp, tty, NULL, "--itm[=<port>]", "",
+             "show the text a Cortex-M chip prints on SWO (port 0)");
     help_row(fp, tty, NULL, "--can", "<rate>[,<opts>]",
              "CAN through an slcan adapter, listening only");
     help_cont(fp, tty, "rate: 10k to 1M. Ctrl+A i lists the IDs");
@@ -445,6 +447,7 @@ int zyterm_main(int argc, char **argv) {
         OPT_RTS,
         OPT_RS485,
         OPT_CAN,
+        OPT_ITM,
         OPT_PCAPNG,
         OPT_SCRIPT,
         OPT_SCRIPT_CHECK,
@@ -511,6 +514,7 @@ int zyterm_main(int argc, char **argv) {
         {"rts", required_argument, NULL, OPT_RTS},
         {"rs485", optional_argument, NULL, OPT_RS485},
         {"can", required_argument, NULL, OPT_CAN},
+        {"itm", optional_argument, NULL, OPT_ITM},
         {"pcapng", required_argument, NULL, OPT_PCAPNG},
         {"script", required_argument, NULL, OPT_SCRIPT},
         {"script-check", required_argument, NULL, OPT_SCRIPT_CHECK},
@@ -749,6 +753,11 @@ int zyterm_main(int argc, char **argv) {
             if (bad) zt_die("zyterm: --can: can't use \"%s\"", bad);
             break;
         }
+        case OPT_ITM: {
+            const char *bad = itm_setup(&c, optarg);
+            if (bad) zt_die("zyterm: --itm: \"%s\" is not a port from 0 to 255", bad);
+            break;
+        }
         case OPT_PCAPNG: pcap_path = optarg; break;
         case OPT_SCRIPT: script_path = optarg; break;
         case OPT_SCRIPT_CHECK: {
@@ -855,6 +864,9 @@ int zyterm_main(int argc, char **argv) {
     bool transfer = send_path || receive_path;
     if (c.proto.can && (transfer || c.proto.mode != ZT_FRAME_RAW || c.serial.baud == 0))
         zt_die("zyterm: --can can't be combined with a transfer, --frame or --autobaud");
+    if (c.proto.itm.on &&
+        (transfer || c.proto.can || c.proto.mode != ZT_FRAME_RAW || c.serial.baud == 0))
+        zt_die("zyterm: --itm can't be combined with a transfer, --frame, --can or --autobaud");
     if (c.log.format == ZT_LOG_CANDUMP && !c.proto.can)
         zt_die("zyterm: --log-format candump needs --can");
     if (transfer && dump_secs >= 0) zt_die("zyterm: --dump can't be combined with a transfer");
