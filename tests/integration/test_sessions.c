@@ -238,6 +238,8 @@ int main(void) {
     ASSERT(see(&a, "while away", 5000), "the first has the view");
     open_window(&b, attach);
     ASSERT(see(&b, "plain text view", 5000), "the second gets plain text");
+    /* It listens for keys from here on. */
+    ASSERT(see(&b, "to detach]", 5000), "and says how to leave");
     (void)!write(b.m, "\x1c", 1);
     ASSERT(ended(&b) == 0, "and leaves with Ctrl+\\");
     shut(&b);
