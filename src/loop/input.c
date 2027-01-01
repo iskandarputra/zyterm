@@ -282,7 +282,10 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         draw_search_bar(c);
         return;
     case 'k':
-    case '?': draw_keybind_popup(c); return; /* stay in popup mode — don't apply_layout */
+    case '?':
+        c->tui.dialog_page = 0;
+        draw_keybind_popup(c);
+        return; /* stay in popup mode — don't apply_layout */
     case 'j':
     case 'J':
         c->log.format = (c->log.format + 1) % ZT_LOG__COUNT;
@@ -317,6 +320,7 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         }
         c->tui.bookmark_mode = true;
         c->tui.bookmark_num  = 0;
+        c->tui.dialog_page   = 0;
         bookmark_list_draw(c);
         return;
     case 'Y':
@@ -931,11 +935,15 @@ static void handle_key(zt_ctx *c, const unsigned char *buf, size_t n) {
     unsigned char k = buf[0];
 
     /* Transient overlay (Ctrl+A k / ? keybind help) is dismissed by
-     * ANY next key, including Esc. The key is consumed so the user
+     * ANY key except a page key, including Esc. The key is consumed so the user
      * doesn't accidentally also trigger its normal action. Without
      * this, popup_active stays true → the main loop skips repaints →
      * the popup is stuck on screen. */
     if (c->tui.keybind_visible) {
+        if (dialog_page_key(c, buf, n)) {
+            draw_keybind_popup(c);
+            return;
+        }
         c->tui.keybind_visible = false;
         c->tui.popup_active    = false;
         apply_layout(c);
@@ -966,7 +974,10 @@ static void handle_key(zt_ctx *c, const unsigned char *buf, size_t n) {
     }
 
     if (c->tui.bookmark_mode) {
-        if (n == 1) bookmark_key(c, k);
+        if (dialog_page_key(c, buf, n))
+            bookmark_list_draw(c);
+        else if (n == 1)
+            bookmark_key(c, k);
         return;
     }
 
@@ -1052,6 +1063,7 @@ static void handle_key(zt_ctx *c, const unsigned char *buf, size_t n) {
          * are q/x and r — skip drawing the full command help over
          * the reconnect dialog. handle_cmd_key still gates the
          * action set behind c->tui.disconnected. */
+        draw_input(c); /* the prompt says "command" */
         if (!c->tui.disconnected) draw_cmd_popup(c);
         return;
     }

@@ -59,46 +59,24 @@ int reconnect_attempt(zt_ctx *c) {
 /* Centered modal shown while the device is disconnected. Amber border, animated
  * dots, and a footer hint. Redrawn each tick of the reconnect loop. */
 void draw_disconnect_popup(zt_ctx *c, int dots) {
-    char        line_wait[128];
-    const char *dotstr  = "...";
-    char        anim[5] = {0};
-    for (int i = 0; i < dots && i < 3; i++)
-        anim[i] = '.';
-    for (int i = dots; i < 3; i++)
-        anim[i] = ' ';
-    (void)dotstr;
-    snprintf(line_wait, sizeof line_wait,
-             "\033[38;5;252mwaiting for "
-             "\033[1;38;5;220m%s\033[0;38;5;252m"
-             "\033[1;38;5;208m%s\033[0m",
-             c->serial.device, anim);
-
-    char line_baud[96];
+    char wait[300], line[48];
+    snprintf(wait, sizeof wait, "%s %.*s", c->serial.device, dots < 3 ? dots : 3, "...");
     /* parity is stored as the ASCII selector ('n'/'e'/'o'), matching
      * setup_serial(), the HUD and the Ctrl+A p toggle — not a 0/1/2 code. */
-    snprintf(line_baud, sizeof line_baud, "\033[2;38;5;245m%u baud \xc2\xb7 %d%c%d\033[0m",
-             c->serial.baud, c->serial.data_bits,
+    snprintf(line, sizeof line, "%u  %d%c%d", c->serial.baud, c->serial.data_bits,
              c->serial.parity == 'e' || c->serial.parity == 'E'   ? 'E'
              : c->serial.parity == 'o' || c->serial.parity == 'O' ? 'O'
                                                                   : 'N',
              c->serial.stop_bits);
-
+    const zt_row rows[] = {
+        {.label = "waiting for", .value = wait},
+        {.label = "speed", .value = line},
+    };
     /* Cold start (never connected) vs. a mid-session drop get different
      * wording so the modal never claims a link was "lost" that never existed. */
-    const char *status_line =
-        c->tui.never_connected
-            ? "\033[38;5;208m\xe2\x97\x8c\033[0m \033[1;97mdevice not connected\033[0m"
-            : "\033[38;5;208m\xe2\x97\x8f\033[0m \033[1;97mdevice link lost\033[0m";
-    const char *title =
-        c->tui.never_connected ? "waiting for device" : "connection interrupted";
-
-    const char *body[] = {
-        "", status_line, "", line_wait, line_baud, "",
-    };
-    draw_dialog(c, "\xe2\x9a\xa0",       /* ⚠ */
-                title, "\033[38;5;208m", /* amber accent */
-                body, (int)(sizeof body / sizeof body[0]),
-                "Ctrl+A x to quit \xc2\xb7 Ctrl+A r to force retry");
+    c->tui.dialog_page = 0;
+    draw_dialog(c, c->tui.never_connected ? "no device yet" : "link lost", rows, 2, 1,
+                visible_len(c->serial.device) + 20, "ctrl+a r retry now   ctrl+a x quit");
     ob_flush();
 }
 
@@ -110,7 +88,7 @@ void draw_disconnect_popup(zt_ctx *c, int dots) {
  *   • PgUp / PgDn / arrow scroll the scrollback as normal. The modal popup
  *     auto-hides as soon as sb_offset > 0 so the user can read history
  *     they were monitoring before the unplug. The HUD shows a persistent
- *     "◆ DISCONNECTED" pill so the state is never lost — see draw_hud().
+ *     "LINK LOST" label so the state is never lost — see draw_hud().
  *   • Mouse drag → in-app selection → OSC 52 copy works normally.
  *   • Ctrl+A / starts a scrollback search; n / N cycle hits.
  *   • Ctrl+A r force-retries; Ctrl+A x / q quits. All other Ctrl+A keys
@@ -194,6 +172,7 @@ void run_reconnect_loop(zt_ctx *c) {
                 c->tui.sb_redraw = false;
                 c->tui.ui_dirty  = false;
             }
+            if (popup_visible) ob_cstr("\033[?25h"); /* the dialog hid the cursor */
             c->tui.popup_active = false;
             popup_visible       = false;
         } else {

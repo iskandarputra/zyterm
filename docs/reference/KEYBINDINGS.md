@@ -18,6 +18,9 @@ short version of these tables.
 
 ## Command mode (`Ctrl+A` then a key)
 
+While the input bar is empty it shows the keys that are useful right now. That text is only
+drawn: it is never sent, logged or kept in the history.
+
 `Ctrl+A` (byte `0x01`) enters command mode and, unless a disconnect dialog is
 showing, draws a command popup (`input.c:932`). The **next** key runs one
 command and returns you to normal input. Command keys are case-folded except
@@ -42,13 +45,13 @@ called out explicitly.
 | `m` `M` | Toggle mouse capture | See [Mouse](#mouse) (`input.c:224`). |
 | `n` `N` | Rename the active log | Only when a log is open (`input.c:247`). |
 | `/` | Search scrollback | Opens the search bar (`input.c:260`); then use `n`/`N`. |
-| `k` `?` | Keybind help popup | Stays open until any key (`input.c:268`). |
+| `k` `?` | All keys | Fits one page at 80×24. On smaller terminals `←` `→` or space turn the page; any other key closes it. |
 | `j` `J` | Cycle log format | text → json → raw (`input.c:270`). |
 | `F` | Cycle framing mode | Uppercase only (lowercase `f` is flow); `raw/cobs/slip/hdlc/lenpfx` (`input.c:278`). |
 | `K` | Cycle CRC mode | none/ccitt/ibm/crc32 (`input.c:284`). |
 | `G` | Toggle KGDB/raw passthrough | While on, keys go straight to the device; `~.` at the start of a line (or `Ctrl+A G`) ends it, `~~` sends one `~`. |
 | `+` | Add a bookmark | At the current scrollback offset (`input.c:294`). Lowercase `b` is BREAK. |
-| `[` | Bookmark list | Type a number, then `Enter` jumps to it or `Ctrl+D` deletes it; `Esc` closes. |
+| `[` | Bookmark list | Type a number, then `Enter` jumps to it or `Ctrl+D` deletes it; `←` `→` page through a long list; `Esc` closes. |
 | `Y` | Yank to clipboard | Selection if active, else the current line (`input.c:298`). |
 | `.` | Fuzzy finder | Filter command history; `Enter` recalls, `Esc` cancels (`input.c`) — see below. |
 | `D` | Mute `<dbg>` lines | `input.c:317`. |
@@ -90,7 +93,8 @@ still work for sequential history recall.
 | `Tab` | Next page (`input.c:496`) |
 | `Esc` / `q` / `Q` | Close the menu (`input.c:477`) |
 
-Each page binds letter keys to toggles. Keys are case-insensitive.
+Each page binds letter keys to toggles. Keys are case-insensitive. A row without a letter is
+information only.
 
 ### Page 1 — Serial (`settings_handle_serial`, `input.c:358`)
 

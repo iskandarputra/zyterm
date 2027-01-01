@@ -329,6 +329,12 @@ operator explicitly opted into raw passthrough.
   - `where`: `make theme-check` (runs in CI) rejects colour escapes elsewhere in `src/`. Its
     exemption list in the Makefile names the files that do not follow the rule yet.
 
+- **Every synchronized frame is ended.** Paints are wrapped in `CSI ? 2026 h` / `l` so a terminal
+  that supports it shows them at once. Begin and end never nest, and both terminal clean-up strings
+  send the end code first, so a crash cannot leave the screen frozen.
+  - `where`: `paint_if_due()`, `apply_layout()`, `draw_dialog()`, `restore_terminal()` and
+    `sig_crash()`; checked by `tests/unit/test_ui.c`.
+
 - **Rows are mapped to lines only through `zt_body_top()` / `zt_body_rows()`.** The output area does
   not start on a fixed row: there is a rule under the status bar when the terminal has at least
   `ZT_RULE_MIN_ROWS` rows. Drawing, scrolling, search, bookmarks and the mouse must agree.

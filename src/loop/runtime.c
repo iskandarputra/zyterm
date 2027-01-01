@@ -223,6 +223,9 @@ static void paint_if_due(zt_ctx *c) {
      * ever timing out. */
     if (age >= ZT_HUD_REFRESH_MS) c->tui.ui_dirty = true;
     if (!c->tui.ui_dirty || (age < FRAME_MS && !c->proto.tab_echo)) return;
+    /* Synchronized output: terminals that know mode 2026 show the frame at once,
+     * others ignore it. Every clean-up path ends it too (core.c). */
+    ob_cstr("\033[?2026h");
     if (c->tui.sb_redraw) {
         redraw_scrollback(c);
         if (c->tui.sb_offset == 0) {
@@ -235,6 +238,7 @@ static void paint_if_due(zt_ctx *c) {
     }
     draw_hud(c);
     draw_input(c);
+    ob_cstr("\033[?2026l");
     c->tui.ui_dirty = false;
     now(&c->core.t_last_paint);
 }

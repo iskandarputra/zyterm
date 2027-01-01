@@ -174,6 +174,7 @@ static int line_from_bottom_to_sb_index(const zt_ctx *c, int line_from_bottom) {
 void redraw_scrollback(zt_ctx *c) {
     int vis = zt_body_rows(c);
     draw_rule(c); /* a dialog may have covered it */
+    c->tui.dialog_h = 0;
 
     /* Pre-compute selection bounds once (in ordered form) so each row can
      * cheaply test whether it falls inside without doing an anchor swap

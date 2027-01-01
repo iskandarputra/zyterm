@@ -292,9 +292,14 @@ typedef struct zt_ctx {
                                            and suppresses the spurious DISCONNECT
                                            hook on boot. Cleared on first open. */
         bool keybind_visible;         /**< Ctrl+A k/? help popup on screen;
-                                           ANY next key dismisses it via the
+                                           ANY key but a page key dismisses it via the
                                            transient-overlay check at the top
                                            of handle_stdin_chunk. */
+
+        /* open dialog: page shown, number of pages, and the box it covers
+         * (height 0 once something else was painted over it) */
+        int dialog_page, dialog_pages;
+        int dialog_top, dialog_left, dialog_h, dialog_w;
 
         /* Tier 4 — settings menu (minicom-style) */
         bool settings_mode; /**< Settings dialog is on-screen.            */

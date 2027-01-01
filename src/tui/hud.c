@@ -316,6 +316,17 @@ size_t build_prompt(zt_ctx *c, char *buf, size_t cap) {
     return (size_t)visible_len(buf);
 }
 
+/* What to press next, shown while the input bar is empty. Only drawn, never put
+ * in the input buffer, so it cannot be sent, logged or recalled. */
+static const char *input_hint(const zt_ctx *c) {
+    if (c->tui.command_mode) return "";
+    if (c->tui.disconnected) return "ctrl+a r retry now   ctrl+a x quit";
+    if (c->proto.passthrough) return "raw passthrough   ~. to leave";
+    if (c->core.paused) return "ctrl+a p resume";
+    if (c->tui.sb_offset > 0) return "pgdn newer   ctrl+a / search";
+    return "ctrl+a commands   ctrl+a / search";
+}
+
 void draw_input(zt_ctx *c) {
     if (c->tui.rows < 2) return;
     /* A prompt owns the bar while it is open. Drawing the normal input over it
@@ -344,6 +355,15 @@ void draw_input(zt_ctx *c) {
     if (c->tui.input_len > avail) {
         if (cursor_abs > avail / 2) start = cursor_abs - avail / 2;
         if (start + avail > c->tui.input_len) start = c->tui.input_len - avail;
+    }
+
+    if (c->tui.input_len == 0 && avail > 1) {
+        char hint[64];
+        snprintf(hint, sizeof hint, "%s", input_hint(c));
+        clip_text(hint, (int)avail - 1);
+        ob_cstr(" "); /* keeps the block cursor off the text */
+        ob_cstr(th(c, ZT_ROLE_MUTED));
+        ob_cstr(hint);
     }
 
     bool in_sent = false, in_unsent = false;
@@ -400,10 +420,11 @@ void draw_rule(zt_ctx *c) {
 void apply_layout(zt_ctx *c) {
     char buf[96];
     int  top = zt_body_top(c);
-    int n = snprintf(buf, sizeof buf, "\033[2J\033[%d;%dr\033[%d;1H\0337", top, c->tui.rows - 1,
-                     top);
+    int  n = snprintf(buf, sizeof buf, "\033[?2026h\033[?25h\033[2J\033[%d;%dr\033[%d;1H\0337",
+                      top, c->tui.rows - 1, top);
     if (n > 0) ob_write(buf, (size_t)n);
     draw_rule(c);
+    c->tui.dialog_h = 0;
     /* The clear above wiped the body: have the next frame bring the history back.
      * Without this every resize, popup close and Ctrl+A command left the screen
      * blank until new data arrived (ZT-072). */
@@ -413,5 +434,6 @@ void apply_layout(zt_ctx *c) {
     }
     draw_hud(c);
     draw_input(c);
+    ob_cstr("\033[?2026l");
     ob_flush();
 }

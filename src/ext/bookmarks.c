@@ -60,29 +60,22 @@ void bookmark_list_draw(zt_ctx *c) {
         set_flash(c, "no bookmarks");
         return;
     }
-    char   buf[1024];
-    size_t o = 0;
-    for (int i = 0; i < c->log.bookmark_count && o + 80 < sizeof buf; i++) {
-        o += (size_t)snprintf(
-            buf + o, sizeof buf - o, "%d: @%d %s\n", i + 1, c->log.bookmarks[i],
-            c->log.bookmark_notes[i] ? c->log.bookmark_notes[i] : "(no note)");
-    }
-    const char *lines[ZT_BOOKMARK_MAX + 1] = {0};
-    char       *p                          = buf;
-    int         n                          = 0;
-    while (*p && n < ZT_BOOKMARK_MAX) {
-        lines[n++] = p;
-        char *nl   = strchr(p, '\n');
-        if (!nl) break;
-        *nl = 0;
-        p   = nl + 1;
+    static char num[ZT_BOOKMARK_MAX][8], where[ZT_BOOKMARK_MAX][96];
+    zt_row      rows[ZT_BOOKMARK_MAX];
+    int         n = c->log.bookmark_count;
+    for (int i = 0; i < n; i++) {
+        const char *note = c->log.bookmark_notes[i];
+        snprintf(num[i], sizeof num[i], "%d", i + 1);
+        snprintf(where[i], sizeof where[i], "%d lines back%s%.60s", c->log.bookmarks[i],
+                 note ? "   " : "", note ? note : "");
+        rows[i] = (zt_row){.key = num[i], .label = where[i]};
     }
     char foot[80];
     if (c->tui.bookmark_num > 0)
-        snprintf(foot, sizeof foot, "#%d: [Enter] goto  [Ctrl+D] delete  [Esc] close",
+        snprintf(foot, sizeof foot, "%d:  enter go   ctrl+d delete   esc close",
                  c->tui.bookmark_num);
     else
-        snprintf(foot, sizeof foot, "type a number to select  [Esc] close");
-    draw_dialog(c, "\xef\x80\x97", " BOOKMARKS ", "\x1b[38;5;214m", lines, n, foot);
+        snprintf(foot, sizeof foot, "type a number   esc close");
+    draw_dialog(c, "bookmarks", rows, n, 1, 44, foot);
     ob_flush();
 }
