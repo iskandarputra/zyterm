@@ -38,6 +38,7 @@ or `ls /dev/ttyACM*`. zyterm can also find it for you with `--port-glob` or
 | [logging-and-capture.md](logging-and-capture.md) | `--log` and the text/json/raw formats, rotation, timestamps, headless `--dump`, `--replay`, and asciinema `--rec`. |
 | [automation.md](automation.md) | Profiles, event hooks, RX filters, detach/attach sessions, the HTTP/SSE/WebSocket bridge, and Prometheus metrics. |
 | [can.md](can.md) | Reading and sending on a CAN bus through an slcan adapter. |
+| [debug-probes.md](debug-probes.md) | SWO and RTT output, Bus Pirate, and when to use a logic analyzer. |
 | [wireshark.md](wireshark.md) | Recording both directions and decoding Modbus and others in Wireshark. |
 | [recipes.md](recipes.md) | Copy-paste invocations for common board-bring-up, capture, and integration jobs. |
 | [troubleshooting.md](troubleshooting.md) | Garbled output, disconnects, clipboard quirks, and features that look present but aren't wired up yet. |

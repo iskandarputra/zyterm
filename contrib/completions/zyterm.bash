@@ -13,7 +13,7 @@ _zyterm() {
         --autobaud
         -l --log --log-max-kb --log-format --tx-ts --mute-dbg --mute-inf --dump
         --replay --replay-speed --pcapng --rec --diff --script --script-check
-        --frame --crc --can
+        --frame --crc --itm --can
         --http --webroot --http-cors --http-token --metrics
         --detach --headless --attach --take --sessions --filter --profile
         --profile-save --watch --watch-beep --macro --on-match --on-connect

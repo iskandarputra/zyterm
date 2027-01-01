@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--dtr`, `--rts` and `Ctrl+A w` set or pulse the DTR and RTS lines. The choice survives a reconnect.
 - `--rs485` turns on the kernel's RS-485 mode and names any option the driver ignores. Not yet tried
   on real hardware.
+- `--itm` shows the text a Cortex-M chip prints on its SWO pin, and a guide covers RTT, Bus Pirate and
+  logic analyzers. Not yet tried with a real chip.
 - `--pcapng FILE` records both directions for Wireshark, which decodes Modbus RTU and other serial
   protocols in it.
 - CAN and CAN FD through slcan adapters: `--can 500k` shows frames like `candump`, `Ctrl+A i` lists the

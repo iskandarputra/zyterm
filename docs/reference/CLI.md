@@ -82,6 +82,7 @@ See the [logging-and-capture guide](../guide/logging-and-capture.md) for workflo
 | --- | --- | --- | --- |
 | `--frame` | `<raw\|cobs\|slip\|hdlc\|lenpfx>` | `raw` | Incoming frame decoder. `lenpfx` is a 16-bit little-endian length prefix (`src/main.c:539`). |
 | `--crc` | `<none\|ccitt\|ibm\|crc32>` | `none` | Trailing CRC stripped and verified per frame. `ccitt`/`ibm` are 16-bit (`src/main.c:554`). |
+| `--itm` | `[=<port>]` | off | Show the text of one ITM port (0 to 255, default 0) from a Cortex-M chip's SWO pin, and skip the rest ([guide](../guide/debug-probes.md)). `--map-in` applies to that text. Not with `--frame`, `--can`, `--autobaud` or file transfers. |
 | `--can` | `<rate>[,<opts>]` | off | Read a CAN bus through an slcan adapter and show each frame as `candump` does ([guide](../guide/can.md)). Rates `10k`, `20k`, `50k`, `100k`, `125k`, `250k`, `500k`, `800k`, `1M`. Options: `tx` allows sending, `canable` for CANable firmware, `fd=2M` or `fd=5M` for CAN FD (implies `canable`). Not with `--frame`, `--autobaud` or file transfers. |
 
 See [design/FRAMING_AND_CRC](../design/FRAMING_AND_CRC.md) for the decoder internals.

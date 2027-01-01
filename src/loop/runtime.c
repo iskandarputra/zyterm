@@ -47,6 +47,10 @@ static size_t rx_normalise(zt_ctx *c, const unsigned char **buf, size_t n,
         n    = telnet_rx_filter(&c->serial.telnet_rx_st, tb, n);
         *buf = tb;
     }
+    if (c->proto.itm.on) {
+        n    = itm_rx(c, *buf, n, tb);
+        *buf = tb;
+    }
     if (c->proto.can)
         n = can_rx(c, *buf, n, buf);
     else if (n > 0 && c->proto.map_in != ZT_EOL_NONE) {
@@ -116,6 +120,7 @@ void rx_reset_decoders(zt_ctx *c) {
     framing_reset(c);
     memset(&c->proto.sgr, 0, sizeof c->proto.sgr);
     memset(&c->proto.eol_state_in, 0, sizeof c->proto.eol_state_in);
+    itm_reset(c);
     c->proto.utf8_len        = 0;
     c->proto.utf8_cont       = 0;
     c->serial.telnet_rx_st   = 0;
