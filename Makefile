@@ -145,7 +145,7 @@ fuzz:
 	        -std=gnu11 -D_GNU_SOURCE $(INCS) \
 	        $(filter-out $(SRC_DIR)/main.c,$(SOURCES)) $$src \
 	        -lpthread -ldl -o build/fuzz/$$name || exit 1; \
-	    build/fuzz/$$name -max_total_time=$(FUZZ_SECONDS) -rss_limit_mb=2048 $$corpus || exit 1; \
+	    build/fuzz/$$name -max_total_time=$(FUZZ_SECONDS) -rss_limit_mb=2048 -close_fd_mask=3 $$corpus || exit 1; \
 	done
 
 # Coverage ratchet: rebuild the embed archive + tests under gcc --coverage, run
