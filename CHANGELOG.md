@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] — 2027-01-02
+
 ### Added
 - Homebrew: `brew install iskandarputra/zyterm/zyterm`, on Linux and on macOS (beta).
 - Plain `zyterm` opens a list of serial ports with the name of each adapter. An adapter that is plugged in

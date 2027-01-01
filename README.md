@@ -2,17 +2,17 @@
 
 [![CI](https://github.com/iskandarputra/zyterm/actions/workflows/ci.yml/badge.svg)](https://github.com/iskandarputra/zyterm/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.7.0-green.svg)](https://github.com/iskandarputra/zyterm/releases)
+[![Version](https://img.shields.io/badge/version-1.8.0-green.svg)](https://github.com/iskandarputra/zyterm/releases)
 
 > A simple serial terminal for people who work with hardware every day.
 
 <div align="center">
-  <img src="docs/assets/zyterm-demo.gif" alt="zyterm showing a board's boot log, the settings, a lost link and the reconnect, a search, and a file being sent" width="100%">
+  <img src="docs/assets/zyterm-demo.gif" alt="zyterm listing the serial ports, then a board's boot log, a snippet found while typing, a lost link and the reconnect, a search, and a file being sent" width="100%">
 </div>
 
 ```sh
 make
-./zyterm /dev/ttyUSB0 -b 115200
+./zyterm      # choose your board from a list
 ```
 
 That's pretty much it. You get a live HUD, scrollback, and search out of the box. No config files to write, no dependencies to chase down.
@@ -32,8 +32,12 @@ What you get:
 
 - **An input bar the device can't scroll over** — ANSI scroll regions split HUD, output and prompt into three zones. `--threaded` adds an optional reader draining into a lock-free ring, for rates the main loop can't keep up with.
 - **Port list** — Plain `zyterm` lists the serial ports with the name of each adapter. Plug one in and it appears.
+- **Settings that come back** — `Ctrl+A o`, then `s`, saves them for the adapter. Next time they load by themselves.
+- **Values into a table** — `--extract '/temp=([0-9.]+)/=log.csv,temp'` adds a row for every line that matches.
+- **Text at the board's speed** — `--pace 20ms` waits after each line of a paste or a text file, for boards that drop characters.
+- **Snippets and history** — `Ctrl+A .` finds both as you type. History is saved only if you ask, and not what you type at a password prompt.
 - **Scrollback search** — `Ctrl+A` then `/`. Plain text, not regex. Ignores case unless you type a capital.
-- **Live status bar** — Device, speed, throughput and a sparkline. Bytes lost by the `--threaded` reader are counted here rather than swallowed. On a narrow terminal the least important items make room.
+- **Live status bar** — Device, speed, throughput and a sparkline. On a narrow terminal the least important items make room.
 - **Calm colours** — One accent colour, and amber or red only when something needs attention. `--theme light` and `--theme mono` are there too, and `NO_COLOR` is respected.
 - **Survives USB unplug** — Scrollback, search and copy keep working while the link is down. Reconnect restores the live tail without moving your view.
 - **Sessions that keep running** — Start with `--detach NAME`, close the window or lose SSH, and come back with `--attach NAME`, history included.
@@ -45,9 +49,9 @@ What you get:
 ### How it compares
 
 Checked against each tool's manual and source at the version named. Doubtful cells
-were tested by running the Ubuntu packages on simulated ports (2027-01-01).
+were tested by running the Ubuntu packages on simulated ports (2027-01-02).
 
-|                                                 | minicom 2.10 | picocom 3.1  | screen 4.9.1 |   tio 3.9    | zyterm 1.7.0 |
+|                                                 | minicom 2.10 | picocom 3.1  | screen 4.9.1 |   tio 3.9    | zyterm 1.8.0 |
 | ----------------------------------------------- | :----------: | :----------: | :----------: | :----------: | :----------: |
 | Full-screen programs on the board (`vi`, menus) |      ✓       |      ✓       |      ✓       |      ✓       |      ✓       |
 | In your distro's repositories                   |      ✓       |      ✓       |      ✓       |      ✓       |      —       |
@@ -57,6 +61,8 @@ were tested by running the Ubuntu packages on simulated ports (2027-01-01).
 | Setting DTR and RTS by hand                     |      ·       |      ✓       |      —       |      ✓       |      ✓       |
 | RS-485 mode                                     |      ✓       |      —       |      —       |      ✓       |      ✓       |
 | Session survives closing the terminal           |      —       |      —       |      ✓       |      —       |      ✓       |
+| Lists the serial ports of the computer          |      —       |      —       |      —       |      ✓       |      ✓       |
+| Pauses while sending text, for slow boards      |      ✓       |      ·       |      ✓       |      ✓       |      ✓       |
 | Search back through the output                  |      ✓       |      —       |      ✓       |      —       |      ✓       |
 | Search that ignores upper and lower case        |      ✓       |      —       |      ✓       |      —       |      ✓       |
 | Reconnects when the device drops                |      ✓       |      —       |      —       |      ✓       |      ✓       |
@@ -91,6 +97,8 @@ Notes on the close calls:
   commands, `screen` has `-X stuff`.
 - **File transfer** — `tio` has XMODEM and YMODEM built in; `minicom`, `picocom` and `screen` call
   tools such as `lrzsz`. zyterm has both built in too, and runs `lrzsz` for ZMODEM.
+- **Pauses** — `minicom`, `tio` and zyterm can wait after each character and each line, `screen` after each
+  character of a paste (`slowpaste`). `picocom` can use `ascii-xfr`.
 - **Network** — `minicom` opens raw `tcp:` (undocumented), `screen` opens telnet, zyterm does both.
   `tio --socket` listens instead of connecting out.
 - **Partial cells** — `screen` stamps its log only after inactivity; `picocom` maps characters to

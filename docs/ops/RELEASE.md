@@ -10,10 +10,10 @@ binary).
 There is exactly one place the version lives:
 
 ```c
-#define ZT_VERSION "1.7.0"
+#define ZT_VERSION "1.8.0"
 ```
 
-`src/zt_ctx.h:72`. Everything else derives from it:
+`src/zt_ctx.h:74`. Everything else derives from it:
 
 - `build.sh` reads it with `get_version()` (`build.sh:42`) — a `grep -oP` on that `#define`.
 - The `.deb` `Version:` field and filename (`zyterm_<version>_<arch>.deb`) come from the same
@@ -178,7 +178,7 @@ Recipes are in [`packaging/`](../../packaging/). Homebrew is published in our ow
 tap; AUR and Debian are not yet, and need accounts that belong to the maintainer. After each release:
 
 ```sh
-packaging/update.sh 1.7.0     # version and checksum of the GitHub tarball, in all three
+packaging/update.sh 1.8.0     # version and checksum of the GitHub tarball, in all three
 ```
 
 **Homebrew tap** ([`homebrew-zyterm`](https://github.com/iskandarputra/homebrew-zyterm), cloned next to this repository):

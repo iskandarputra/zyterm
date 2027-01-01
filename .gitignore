@@ -55,3 +55,4 @@ vgcore.*
 
 # private planning notes (not for public distribution)
 /planning/
+__pycache__/

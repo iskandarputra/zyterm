@@ -16,7 +16,7 @@ This board records *state*, not the detailed work. Where the work itself lives:
 
 ## Shipped
 
-The real, verified-working feature set of zyterm 1.7.0. Each line is grounded in `src/`; anything
+The real, verified-working feature set of zyterm 1.8.0. Each line is grounded in `src/`; anything
 absent or marked deferred below is not a working feature.
 
 | Area | State | Notes |
@@ -73,4 +73,4 @@ functionality and never re-advertised in the README. Latent bugs in the dead pat
 | Multi-pane | 📋 | **No code today** — the non-functional stub (`src/ext/multi.c`, file-static panes + a blocking read) was removed 2026-07. Real multi-pane is greenfield on the [ROADMAP](../plans/ROADMAP.md). |
 | In-memory bookmarks | ⏸ | Lost on exit: they point into the scrollback of one session → [ADR-0006](../decisions/0006-in-memory-history-and-bookmarks.md). |
 
-_Last updated: 2026-12-31._
+_Last updated: 2027-01-02._
