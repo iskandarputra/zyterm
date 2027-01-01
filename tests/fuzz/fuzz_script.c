@@ -28,18 +28,19 @@ static void swallow(zt_ctx *c, const unsigned char *buf, size_t n) {
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
     static zt_ctx c;
-    static int    once;
-    if (!once++) {
-        int nul = open("/dev/null", O_WRONLY | O_CLOEXEC);
-        dup2(nul, STDERR_FILENO);
-        dup2(nul, STDOUT_FILENO);
-        close(nul);
-    }
-    /* glibc's regcomp needs gigabytes for nested intervals; that is not ours. */
+    /* glibc's regcomp doubles its memory with every nested repetition. Patterns
+     * come from the user's file, never from the device, so that is not ours. */
     const uint8_t *cut = memchr(data, 0, size);
     size_t         n   = cut ? (size_t)(cut - data) : size;
     for (size_t i = 0; i + 1 < n; i++)
         if (data[i] == '{' && data[i + 1] >= '0' && data[i + 1] <= '9') return 0;
+    int repeats = 0;
+    for (size_t i = 0; i < n; i++)
+        if (strchr("+*?{", data[i]) && ++repeats > 6) return 0;
+    /* The script is in /proc/self/fd, where `include 0` would wait for the terminal. */
+    if (memmem(data, n, "include", 7))
+        for (size_t i = 0; i < n; i++)
+            if (data[i] >= '0' && data[i] <= '9') return 0;
     int  fd = memfd_create("script", MFD_CLOEXEC);
     char path[64];
     if (fd < 0 || write(fd, data, n) != (ssize_t)n) abort();
