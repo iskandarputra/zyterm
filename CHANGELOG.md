@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] — 2027-01-01
+
 ### Added
 - `--dtr`, `--rts` and `Ctrl+A w` set or pulse the DTR and RTS lines. The choice survives a reconnect.
 - `--rs485` turns on the kernel's RS-485 mode and names any option the driver ignores. Not yet tried
@@ -60,10 +62,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Documentation
 - Corrected the README comparison. `minicom` does reconnect, timestamp its log and open TCP
-  connections, `tio --socket` shares a session, and zyterm's `--detach` does not survive closing the
-  terminal. Rows where the other tools are ahead were added.
+  connections, `tio --socket` shares a session. Rows where the other tools are ahead were added.
 
 ### Fixed
+- The command menu no longer stays on screen behind the search and rename prompts (ZT-092).
+- **The `.deb` starts on Ubuntu 22.04, 24.04 and Debian 12 again.** The 1.6.0 package needed a newer
+  system than any of them (ZT-091).
 - The status bar no longer overlaps itself or spills onto the output on narrow terminals (ZT-080).
 - The throughput sparkline and the count of lost `--threaded` bytes, both documented, are now
   actually shown (ZT-081).

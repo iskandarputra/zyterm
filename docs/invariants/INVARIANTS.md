@@ -532,14 +532,14 @@ pipeline. See [`ops/RELEASE.md`](../ops/RELEASE.md) and
 - **The version is single-sourced in `ZT_VERSION`.** No build script, doc, or CI step hard-codes the
   version string; everything derives from this one macro. The release workflow verifies the git tag
   equals `ZT_VERSION` and fails the release otherwise.
-  - `where`: `src/zt_ctx.h:71` (`#define ZT_VERSION "1.6.0"`); tag check in
+  - `where`: `src/zt_ctx.h:72` (`#define ZT_VERSION "1.7.0"`); tag check in
     `.github/workflows/release.yml`.
 
 - **Runtime dependency is libc only.** No new hard link-time dependency may be added. The X11
-  clipboard is loaded at runtime via `dlopen("libxcb.so.1")`, never linked; the release pins
-  `strtol`/`strtoul` to a base glibc symbol via `.symver` (skipped under sanitizers) to keep the
-  `.deb` portable.
-  - `where`: `.symver` directives in `src/zt_internal.h`; clipboard `dlopen` in
+  clipboard is loaded at runtime via `dlopen("libxcb.so.1")`, never linked; the release is
+  built on Ubuntu 22.04 and fails if the binary needs a glibc newer than 2.35. The `.symver` pins for
+  `strtol`/`strtoul` cover `main.c` only and are no substitute for that (ZT-091).
+  - `where`: `.github/workflows/release.yml`; `src/zt_internal.h`; clipboard `dlopen` in
     `src/proto/clipboard.c`.
 
 - **The default sanitizer-clean and asan/ubsan build matrices stay green.** CI runs gcc+clang ×

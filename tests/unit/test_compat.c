@@ -116,9 +116,11 @@ static void test_speed(void) {
     int m, s;
     if (openpty(&m, &s, NULL, NULL, NULL) != 0) exit(99);
     ASSERT(set_custom_baud(s, 9600) == 0, "a standard speed");
-    ASSERT(apply_flow(s, 2) == 0 && apply_char_format(s, 8, 'n', 2) == 0, "other settings");
     struct termios t;
-    ASSERT(tcgetattr(s, &t) == 0 && cfgetospeed(&t) == B9600, "leave it alone");
+    tcgetattr(s, &t);
+    speed_t before = cfgetospeed(&t); /* old glibc has no number for it */
+    ASSERT(apply_flow(s, 2) == 0 && apply_char_format(s, 8, 'n', 2) == 0, "other settings");
+    ASSERT(tcgetattr(s, &t) == 0 && cfgetospeed(&t) == before, "leave it alone");
     close(m);
     close(s);
 }

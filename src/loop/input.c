@@ -393,6 +393,7 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         c->tui.rename_mode   = true;
         c->tui.rename_len    = 0;
         c->tui.rename_buf[0] = 0;
+        apply_layout(c); /* wipes the command menu */
         draw_rename_bar(c);
         return;
     }
@@ -404,6 +405,7 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         c->tui.search_current = 0;
         c->tui.search_line    = 0;
         c->tui.search_nav     = false;
+        apply_layout(c); /* wipes the command menu */
         draw_search_bar(c);
         return;
     case 'k':

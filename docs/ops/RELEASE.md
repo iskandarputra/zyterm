@@ -10,10 +10,10 @@ binary).
 There is exactly one place the version lives:
 
 ```c
-#define ZT_VERSION "1.6.0"
+#define ZT_VERSION "1.7.0"
 ```
 
-`src/zt_ctx.h:71`. Everything else derives from it:
+`src/zt_ctx.h:72`. Everything else derives from it:
 
 - `build.sh` reads it with `get_version()` (`build.sh:42`) — a `grep -oP` on that `#define`.
 - The `.deb` `Version:` field and filename (`zyterm_<version>_<arch>.deb`) come from the same
@@ -119,6 +119,13 @@ full `format → lint → build → test → deb` pipeline (`build.sh:176-182`).
 The local `.deb` is architecture-tagged to whatever machine you build on. CI is what produces
 the canonical `amd64` + `arm64` pair for a tagged release.
 
+## Old systems
+
+**The package is built in an `ubuntu:22.04` container, and the job fails if the binary needs more than glibc
+2.35.** A binary never runs on an older glibc than its newest symbol, so building on `ubuntu-latest` made
+the 1.6.0 package fail on Ubuntu 24.04 (ZT-091). `build.sh` puts the version it needs into `Depends`. When
+Ubuntu 22.04 is no longer supported, move the container and the limit together.
+
 ## The glibc `.symver` pin
 
 zyterm's only runtime dependency is libc. To keep a binary built on a recent toolchain runnable
@@ -155,8 +162,8 @@ The pin is also a no-op on non-Linux / non-glibc targets (musl, macOS, FreeBSD) 
 in `#if defined(__linux__) && defined(__GLIBC__)` and only emits the `.symver` when glibc is
 ≥ 2.38, the version where the redirect appears.
 
-**What it buys you:** a release binary that runs on materially older glibc (down to the per-arch
-base) with no recompilation, while keeping the one-binary, libc-only deploy story intact.
+**What it buys you:** a little less dependence on the build system for code that includes this header. It
+does not make a release portable by itself, see "Old systems" above.
 
 ## Package channels
 
