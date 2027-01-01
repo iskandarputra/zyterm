@@ -478,7 +478,9 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         }
         break;
     case '.':
+        snippets_load(c);
         fuzzy_enter(c);
+        draw_input(c); /* no longer "command" */
         fuzzy_draw(c);
         return;
     case 'D':
@@ -1123,7 +1125,12 @@ static void handle_key(zt_ctx *c, const unsigned char *buf, size_t n) {
      * to fuzzy_handle(), so typing/Enter/Esc did nothing and the overlay was
      * stuck. Route here; on commit/cancel repaint the base UI + input bar. */
     if (c->tui.fuzzy_mode) {
-        if (n > 1) return; /* arrows, mouse: not part of the query */
+        if (n > 1) { /* arrows; the mouse and others are not part of the query */
+            if (n == 3 && (buf[1] == '[' || buf[1] == 'O') && (buf[2] == 'A' || buf[2] == 'B'))
+                fuzzy_move(c, buf[2] == 'A' ? -1 : 1);
+            fuzzy_draw(c);
+            return;
+        }
         fuzzy_handle(c, k);
         if (c->tui.fuzzy_mode) {
             fuzzy_draw(c);
@@ -1243,7 +1250,7 @@ static void handle_key(zt_ctx *c, const unsigned char *buf, size_t n) {
         return;
     }
     if (k == '\r' || k == '\n') {
-        if (c->tui.input_len > 0) history_push(c, c->tui.input_buf, c->tui.input_len);
+        history_add(c, c->tui.input_buf, c->tui.input_len);
         c->tui.hist_view = 0;
         flush_unsent(c);
         unsigned char nl = '\r';

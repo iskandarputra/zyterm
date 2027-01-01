@@ -29,7 +29,7 @@ shared state struct lives in `src/zt_ctx.h`.
 | `render/`  | `internal/render.h` | The RX byte-stream → screen pipeline (`render_rx`, `rx_ingest`, colorizing, hex view) and the throughput sparkline. |
 | `tui/`     | `internal/tui.h`    | Terminal UI: status bar and input bar (`hud.c`), dialogs (`dialog.c`), the port list (`picker.c`), full-screen mode (`fullscreen.c`), search/rename overlays, settings menu, the fuzzy finder, and the scrollback viewport + mouse text-selection/copy (`scrollback_view.c`). |
 | `net/`     | `internal/net.h`    | Network-facing services: the HTTP/SSE/WS bridge + Prometheus `--metrics` exporter, and background sessions (`session.c` the socket, `viewer.c` the terminal hand-over) (local UNIX sockets). |
-| `ext/`     | `internal/ext.h`    | Optional extensions: bookmarks, `--diff`, the `--filter` subprocess, profiles + inotify hot-reload, event hooks, and scripts. |
+| `ext/`     | `internal/ext.h`    | Optional extensions: bookmarks, `--diff`, the `--filter` subprocess, profiles + inotify hot-reload, saved settings, saved history and snippets, event hooks, and scripts. |
 | `loop/`    | `internal/loop.h`   | Event-loop primitives + cross-layer orchestrators: keyboard input parsing (`input.c`), the TX send pipeline (`send.c`), the optional `--threaded` reader (`rx_thread.c`), autobaud (`autobaud.c`), the reconnect wait-loop (`reconnect.c`), file transfers and their prompts (`xfer.c`), and the top-level run modes incl. the `rx_ingest` dispatcher (`runtime.c`). |
 | `main.c`   | (no header)         | CLI parsing (`getopt_long`), context init, and the `zyterm_main` entry point. The only non-`loop/` translation unit that includes the umbrella / reaches into `loop/`. |
 
@@ -191,7 +191,7 @@ in the 2026-07 architecture cleanup — see [plans/HARDENING_2026-07.md](../plan
   from index 1 and `input.c`'s `handle_stdin_chunk` routes keystrokes to it →
   [KNOWN_ISSUES ZT-008](../tracking/KNOWN_ISSUES.md).
 
-For the full corrected feature truth (including in-memory-only history/bookmarks and the
+For the full corrected feature truth (including in-memory bookmarks and the
 real profile path), see [FAQ.md](./FAQ.md) and the relevant ADRs.
 
 ---

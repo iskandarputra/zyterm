@@ -181,7 +181,7 @@ If you're hitting a dead end, it may be one of these rather than a misconfigurat
 | `Ctrl+A .` fuzzy finder                     | **works** as of the 2026-06 fix ([ZT-008](../tracking/KNOWN_ISSUES.md)) |
 | `rfc2217://` URLs                           | not implemented; use ser2net raw + `tcp://` ([ADR-0005](../decisions/0005-rfc2217-deferred.md)) |
 | Multi-pane / split view                     | stubbed; not wired or keybound                              |
-| A saved command history after restart       | history and bookmarks are **in-memory only**, lost on exit ([ADR-0006](../decisions/0006-in-memory-history-and-bookmarks.md), [FAQ](../reference/FAQ.md)) |
+| A saved command history after restart       | only with `--history` ([FAQ](../reference/FAQ.md)); bookmarks are always lost on exit |
 
 These are tracked honestly in [`tracking/KNOWN_ISSUES.md`](../tracking/KNOWN_ISSUES.md)
 and [`tracking/STATUS.md`](../tracking/STATUS.md); planned work is in

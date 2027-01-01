@@ -86,6 +86,19 @@ void settings_save(zt_ctx *c);
  *  ("$XDG_CONFIG_HOME/zyterm/<name>.conf" or
  *  "$HOME/.config/zyterm/<name>.conf"). Out-buffer must be >= PATH_MAX. */
 void zt_profile_path(const char *name, char *out, size_t cap);
+/** The path of @p file in the same folder. */
+void zt_config_path(const char *file, char *out, size_t cap);
+/** Create the folders above @p path, for this user only. */
+void zt_make_parent(const char *path);
+
+/* ── ext/history.c ─────────────────────────────────────────────────────── */
+/** Load this port's history, if --history is on and the port is known by now. */
+void history_open(zt_ctx *c);
+/** A line was sent: remember it, and save it if --history is on. Nothing typed at a
+ *  password prompt is kept; a line that starts with a space is not saved. */
+void history_add(zt_ctx *c, const unsigned char *line, size_t n);
+void snippets_load(zt_ctx *c);
+void snippets_free(zt_ctx *c);
 
 /* ── ext/profile_watch.c ───────────────────────────────────────────────── */
 /** Begin watching @p name's profile file. Subsequent

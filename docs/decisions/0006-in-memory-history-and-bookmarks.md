@@ -1,6 +1,6 @@
 # ADR-0006: History & bookmarks in memory only
 
-- **Status:** accepted
+- **Status:** superseded in part by [ADR-0016](0016-history-on-disk-opt-in.md) (history); bookmarks unchanged
 - **Date:** 2026-06-03
 
 ## Context

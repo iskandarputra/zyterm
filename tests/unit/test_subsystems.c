@@ -955,7 +955,7 @@ static void test_fuzzy(void) {
     fuzzy_handle(&c, 's');
     fuzzy_handle(&c, 't');
     fuzzy_handle(&c, 'a');
-    const char *sel = history_at(&c, c.tui.fuzzy_selected);
+    const char *sel = fuzzy_current(&c);
     ASSERT(sel && strcmp(sel, "status") == 0, "fuzzy selects matching history (ZT-008)");
     fuzzy_exit(&c);
 

@@ -79,14 +79,16 @@ need a serial fd are refused with a flash message: `a`, `A`, `b`, `B`, `w`, `u`,
 search, copy, settings, log toggle, help) stays available so you can review and
 copy what was on screen before the unplug.
 
-### Fuzzy finder (ZT-008, fixed)
+### Finder
 
-`Ctrl+A .` opens a fuzzy finder over your command history. Type to filter (a cheap
-subsequence scorer ranks matches), `Enter` recalls the selected entry into the input
-line, `Esc` cancels. Fixed in the 2026-06 hardening — the match loop now scans from
-history index 1 and `handle_stdin_chunk` routes keystrokes to it (with the off-by-one
-**ZT-023** also closed); see [KNOWN_ISSUES](../tracking/KNOWN_ISSUES.md). `Up`/`Down`
-still work for sequential history recall.
+`Ctrl+A .` lists your [snippets](../guide/automation.md#history-and-snippets) and what you sent, newest first.
+
+| Key | Action |
+|-----|--------|
+| any text | Narrow the list. Letters match in order, so `smp` finds `show memory pool`; snippets also match by name |
+| `Up` / `Down`, `Ctrl+P` / `Ctrl+N` | Choose |
+| `Enter` | Put it in the input line, where you can change it before you send it |
+| `Esc` | Cancel |
 
 ---
 
@@ -188,8 +190,8 @@ sequences (`input.c:723`).
 | `Home` | Cursor to start of line | `input.c:752` |
 | `End` | Cursor to end of line | `input.c:756` |
 
-> History is **in-memory only** — it is not written to disk and is lost on exit.
-> See [FAQ](FAQ.md) and [ADR-0006](../decisions/0006-in-memory-history-and-bookmarks.md).
+> History is kept in memory. `--history` also saves it, see
+> [History and snippets](../guide/automation.md#history-and-snippets). Nothing typed at a password prompt is kept.
 
 ---
 

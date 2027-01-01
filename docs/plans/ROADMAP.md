@@ -121,30 +121,6 @@ before auth lands would widen an already-open hole. See
 
 ## Persistence & deferred work
 
-### Persistent history + saved snippets
-- **Impact: medium · Effort: low**
-
-Command history and bookmarks are **in-memory only** today and are lost on exit — there is no
-`~/.zyterm_history`, `~/.zyterm/history`, or bookmarks file; `history_*` and `bookmarks.c` never
-touch disk. This was a deliberate v1 scope decision (see ADR
-[0006-in-memory-history-and-bookmarks](../decisions/0006-in-memory-history-and-bookmarks.md)).
-The planned feature: opt-in persistence (`~/.config/zyterm/history`, alongside the existing
-profile dir) plus **saved snippets** — named, reusable command strings the operator can recall,
-distinct from F-key macros. Superseding ADR-0006 is the right way to record the reversal if/when
-this ships.
-
-### Auto-loaded base config + device-keyed profiles
-- **Impact: medium · Effort: medium**
-
-Config only loads via an explicit `--profile <name>` (`src/main.c`); there is no auto-loaded
-`~/.config/zyterm/config.conf` applied to every run. `profile_save`/`profile_load` are also lossy and
-asymmetric — `flow` is documented in the `profile.c` header but is neither written nor parsed, so flow
-control silently fails to round-trip, and watches/macros/hooks aren't persisted at all. The plan: (1)
-auto-load `config.conf` as base defaults with CLI flags overriding, reusing the existing INI parser;
-(2) allow a profile to be keyed to a device path so a known adapter auto-selects its settings on
-connect; (3) close the round-trip gaps (persist `flow`, watches, macros). All of it stays libc-only
-INI under the dir `profile.c` already manages. Pairs with the persistent-history work above.
-
 ### Finish `rfc2217://`
 - **Impact: medium · Effort: medium**
 

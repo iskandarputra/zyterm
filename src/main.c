@@ -268,6 +268,9 @@ static void usage(const char *a0) {
     help_row(fp, tty, NULL, "--no-config", "",
              "ignore config.conf and the settings saved for this port");
     help_cont(fp, tty, "save them with Ctrl+A o, then s");
+    help_row(fp, tty, NULL, "--history", "",
+             "keep what you send, in a private file per adapter");
+    help_row(fp, tty, NULL, "--no-history", "", "don't (default)");
     fputc('\n', fp);
 
     /* Event hooks */
@@ -365,6 +368,7 @@ static void cleanup_ctx(zt_ctx *c) {
     can_free(c);
     scrollback_free(c);
     history_free(c);
+    snippets_free(c);
     for (int i = 0; i < c->log.watch_count; i++)
         free(c->log.watch[i]);
     for (int i = 0; i < ZT_MACRO_COUNT; i++)
@@ -497,6 +501,8 @@ int zyterm_main(int argc, char **argv) {
         OPT_PROFILE,
         OPT_PROFILE_SAVE,
         OPT_NO_CONFIG,
+        OPT_HISTORY,
+        OPT_NO_HISTORY,
         OPT_OSC52,
         OPT_NO_OSC52,
         OPT_NO_SGR,
@@ -568,6 +574,8 @@ int zyterm_main(int argc, char **argv) {
         {"profile", required_argument, NULL, OPT_PROFILE},
         {"profile-save", required_argument, NULL, OPT_PROFILE_SAVE},
         {"no-config", no_argument, NULL, OPT_NO_CONFIG},
+        {"history", no_argument, NULL, OPT_HISTORY},
+        {"no-history", no_argument, NULL, OPT_NO_HISTORY},
         {"osc52", no_argument, NULL, OPT_OSC52},
         {"no-osc52", no_argument, NULL, OPT_NO_OSC52},
         {"no-sgr", no_argument, NULL, OPT_NO_SGR},
@@ -614,6 +622,8 @@ int zyterm_main(int argc, char **argv) {
         {OPT_MAP_IN, "map_in"},
         {OPT_THEME, "theme"},
         {OPT_PACE, "pace"},
+        {OPT_HISTORY, "history"},
+        {OPT_NO_HISTORY, "history"},
         {OPT_WATCH_BEEP, "watch_beep"},
         {'e', "echo"},
         {'x', "hex"},
@@ -625,8 +635,8 @@ int zyterm_main(int argc, char **argv) {
         {OPT_TX_TS, "tx_timestamps"},
     };
     const char   *profiles[8];
-    int           n_profiles        = 0;
-    bool          no_config         = false;
+    int           n_profiles = 0;
+    bool          no_config = false, history_flag = false;
     const char   *log_path          = NULL;
     const char   *profile_save_name = NULL;
     const char   *attach_name       = NULL;
@@ -862,6 +872,8 @@ int zyterm_main(int argc, char **argv) {
             profile_save_name = optarg;
             break;
         case OPT_NO_CONFIG: no_config = true; break;
+        case OPT_HISTORY: c.ext.history_on = history_flag = true; break;
+        case OPT_NO_HISTORY: c.ext.history_on = false; break;
         case OPT_OSC52: c.proto.osc52_enabled = true; break;
         case OPT_NO_OSC52: c.proto.osc52_enabled = false; break;
         case OPT_NO_SGR: c.proto.sgr_passthrough = false; break;
@@ -946,6 +958,7 @@ int zyterm_main(int argc, char **argv) {
             zt_warn("zyterm: --profile %s: %s", profiles[i], strerror(errno));
     c.ext.base_theme    = c.tui.theme;
     c.ext.base_osc52    = c.proto.osc52_enabled;
+    c.ext.base_history  = c.ext.history_on && !history_flag; /* so that "s" keeps a flag */
     c.ext.settings_auto = !no_config && n_profiles == 0;
 
     if (headless && !c.net.session_name) zt_die("zyterm: --headless needs --detach NAME");
@@ -1051,6 +1064,7 @@ int zyterm_main(int argc, char **argv) {
         profile_fix_key(&c, "device"); /* not for a reload of the profile to change */
     }
     if (settings_load(&c)) log_notice(&c, "using your saved settings: %s", c.ext.settings_file);
+    history_open(&c);
 
     if (log_path) {
         c.log.path = log_path;
@@ -1241,6 +1255,7 @@ int zyterm_main(int argc, char **argv) {
     if (c.log.fd >= 0) close(c.log.fd);
     scrollback_free(&c);
     history_free(&c);
+    snippets_free(&c);
     for (int i = 0; i < c.log.watch_count; i++)
         free(c.log.watch[i]);
     for (int i = 0; i < ZT_MACRO_COUNT; i++)

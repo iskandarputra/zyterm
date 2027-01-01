@@ -381,9 +381,8 @@ loop like the `POLLIN` path does.
 (`src/zt_ctx.h:61`), with `sb_head` and `sb_count`. `scrollback_push` (`scrollback.c:170`)
 `malloc`s a NUL-terminated copy of the current line; while not full it appends at
 `(sb_head + sb_count) % CAP` and bumps `sb_count`; once full it overwrites `sb_head`, frees the
-evicted line, and advances `sb_head` — a classic overwrite ring. History is in-memory only and
-is freed at exit (`scrollback_free`, `scrollback.c:189`); nothing is persisted to disk
-(ADR-0006).
+evicted line, and advances `sb_head` — a classic overwrite ring. The scrollback is
+freed at exit (`scrollback_free`) and never written to disk.
 
 The viewport is addressed by `line_from_bottom` (0 = newest). `redraw_scrollback`
 (`scrollback.c:199`) walks the visible rows mapping each to a ring index
