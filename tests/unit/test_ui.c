@@ -326,6 +326,41 @@ static void test_prompts(void) {
     ctx_free(&c);
 }
 
+static void test_search(void) {
+    SECTION("search ignores case, and shows a match on the newest line (ZT-089)");
+    ASSERT(search_match("Boot FAILED", "failed"), "lower case finds any case");
+    ASSERT(search_match("Boot FAILED", "FAIL"), "capitals match exactly");
+    ASSERT(!search_match("boot failed", "FAIL"), "capitals do not match lower case");
+    ASSERT(!search_match("boot", "booted"), "longer than the line");
+
+    zt_ctx c;
+    ctx_init(&c, 24, 80);
+    for (int i = 0; i < 60; i++)
+        rx(&c, "filler\n");
+    rx(&c, "the Newest line\n");
+    handle_stdin_chunk(&c, (const unsigned char *)"\001/newest\r", 9);
+    cap_start();
+    redraw_scrollback(&c);
+    draw_input(&c);
+    scr_play(cap_end());
+    ASSERT(!strncmp(row(23), "the Newest line", 15), "the match is on screen");
+    ASSERT(strstr(row(24), "n older match") != NULL, "the bar says what n does");
+    handle_stdin_chunk(&c, (const unsigned char *)"n", 1);
+    ASSERT(c.tui.input_len == 0, "n looks for the next match, it is not typed");
+    rx(&c, "more output\n");
+    ASSERT(c.tui.sb_offset == 1, "the match holds still while output arrives");
+    handle_stdin_chunk(&c, (const unsigned char *)"\033", 1);
+    handle_stdin_chunk(&c, (const unsigned char *)"n", 1);
+    ASSERT(c.tui.input_len == 1 && c.tui.sb_offset == 0, "after esc, n is typed again");
+    ctx_free(&c);
+
+    ctx_init(&c, 24, 80); /* less than one screen of history */
+    rx(&c, "one Alpha\ntwo\nthree alpha\n");
+    handle_stdin_chunk(&c, (const unsigned char *)"\001/alpha\rn", 9);
+    ASSERT(c.tui.input_len == 0 && c.tui.search_line == 3, "n works with a short history");
+    ctx_free(&c);
+}
+
 static void test_scrollbar(void) {
     SECTION("scrollbar only while scrolled back (ZT-090)");
     zt_ctx c;
@@ -663,6 +698,7 @@ int main(void) {
     test_status_bar_fits();
     test_geometry();
     test_prompts();
+    test_search();
     test_scrollbar();
     test_mouse_rows();
     test_dialogs();

@@ -146,8 +146,9 @@ live tail.
 
 To find something, press `Ctrl+A /`, type a query, and press `Enter`. zyterm
 jumps to the most recent match and flashes the hit number. While you're scrolled
-into a result, `n` and `N` step to the next and previous match
-(`src/loop/input.c:915`). Search runs over the scrollback you have; it isn't a
+into a result, `n` and `N` step to the next and previous match.
+Case is ignored unless you type a capital letter: `error` also finds `ERROR`, while
+`ERROR` finds only that. Search runs over the scrollback you have; it isn't a
 grep over a log file (for that, log to disk — see
 [logging-and-capture.md](logging-and-capture.md)).
 

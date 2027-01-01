@@ -80,6 +80,8 @@ int autobaud_probe(zt_ctx *c) {
         if (c->serial.fd >= 0) close(c->serial.fd);
         c->serial.fd = fd;
         rx_reset_decoders(c);
+        char why[160];
+        (void)serial_apply_lines(c, why, sizeof why);
     } else
         ok = false;
     if (!ok) {

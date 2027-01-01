@@ -60,6 +60,11 @@ jobs:
         timeout-minutes: 2
         run: make theme-check
 
+      - name: Flags check
+        if: matrix.sanitizer == 'none' && matrix.cc == 'gcc'
+        timeout-minutes: 2
+        run: make flags-check
+
       - name: Build (release)
         if: matrix.sanitizer == 'none'
         timeout-minutes: 5

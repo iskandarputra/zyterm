@@ -47,6 +47,21 @@ Manual reconnect any time: press `Ctrl+A r`.
 
 ---
 
+## Reset a board, or keep it out of reset
+
+Many boards wire DTR or RTS to reset. Opening the port raises both, which is why an Arduino
+restarts when you connect.
+
+```sh
+zyterm --dtr off --rts off /dev/ttyUSB0     # hold both lines low
+```
+
+While connected, `Ctrl+A w` shows the lines. `d` and `r` switch DTR and RTS; `D` and `R` pulse
+them for 100 ms, which is enough to reset most boards. zyterm sets the lines again after a
+reconnect. Linux raises them for a moment while the port opens, and zyterm can't prevent that.
+
+---
+
 ## Line-ending fixes
 
 Different firmware expects different end-of-line bytes. zyterm rewrites them in both

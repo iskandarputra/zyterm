@@ -64,6 +64,7 @@ static pid_t fork_listener(int lfd, const char **lines, int n) {
     pid_t pid = fork();
     if (pid < 0) return -1;
     if (pid == 0) {
+        alarm(20); /* zyterm may never connect */
         int c = accept(lfd, NULL, NULL);
         if (c < 0) _exit(1);
         for (int i = 0; i < n; i++) {

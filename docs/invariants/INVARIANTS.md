@@ -236,6 +236,12 @@ Its correctness rests on a strict ownership split and the SPSC memory ordering. 
   before the thread is created.
   - `where`: `rx_thread_start` / `_stop` / `_is_running` in `src/loop/rx_thread.c`.
 
+- **Every path that installs a new `serial.fd` calls `serial_apply_lines()`.** DTR, RTS and RS-485
+  mode belong to the device, and opening it can reset them. A path that forgets the call leaves the
+  board in reset, or a transceiver silent, after a replug.
+  - `where`: `src/main.c`, `reconnect_attempt` in `src/loop/reconnect.c`, `autobaud_probe` in
+    `src/loop/autobaud.c`; checked by `tests/unit/test_lines.c`.
+
 ---
 
 ## 5. Framing & protocol-decoder bounds

@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- `--dtr`, `--rts` and `Ctrl+A w` set or pulse the DTR and RTS lines. The choice survives a reconnect.
+- `--rs485` turns on the kernel's RS-485 mode and names any option the driver ignores. Not yet tried
+  on real hardware.
 - `--theme dark|light|mono`, `theme =` in profiles, and a theme row in the settings menu. A non-empty
   `NO_COLOR` selects `mono` (ADR-0010).
 
@@ -28,6 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A thin line separates the status bar from the output on terminals with 12 or more rows.
 - Quieter start-up message, prompts, log-level colours, timestamps, scrollbar and hex dump. Colours
   follow what the terminal supports: truecolor, 256, 16 or none.
+- Search ignores case unless the search text contains a capital letter.
+- Shell completions list every option, and no longer offer ones that never existed (`--hud`,
+  `--jsonl` and others). `make flags-check` keeps them, `--help` and the CLI reference in step.
 
 ### Documentation
 - Corrected the README comparison. `minicom` does reconnect, timestamp its log and open TCP
@@ -44,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings called the 16-bit CCITT and IBM checks "CRC-8" and "CRC-16", and showed letters on rows
   where no key works (ZT-086).
 - `--watch` highlights disappeared when the screen was redrawn (ZT-087).
+- A search match on the newest line is visible, and `n`/`N` keep working there (ZT-089).
 - Pieces of the scrollbar no longer move up the live view (ZT-090).
 - Live output no longer draws over the command finder and the bookmark list (ZT-088).
 - The start-up message is included in `--rec` recordings (ZT-082), and the first frame no longer

@@ -30,6 +30,13 @@
 
 /* ------------------------------ search ----------------------------------- */
 
+/* Ignores case unless the query contains a capital letter ("smart case"). */
+bool search_match(const char *line, const char *query) {
+    for (const char *q = query; *q; q++)
+        if (isupper((unsigned char)*q)) return strstr(line, query) != NULL;
+    return strcasestr(line, query) != NULL;
+}
+
 /* Scan scrollback for search_buf; dir = +1 older, -1 newer. Continues from the
  * last hit (search_line), not from sb_offset: the hit is centred on screen, so
  * the offset is half a page below it and a search from there found the same line
@@ -43,17 +50,18 @@ int search_scrollback(zt_ctx *c, int dir) {
         int idx = (c->log.sb_head + c->log.sb_count - 1 - off) % ZT_SCROLLBACK_CAP;
         if (idx < 0) idx += ZT_SCROLLBACK_CAP;
         const char *line = c->log.sb_lines[idx];
-        if (!line || !strstr(line, c->tui.search_buf)) continue;
+        if (!line || !search_match(line, c->tui.search_buf)) continue;
         c->tui.search_line = off + 1;
-        /* Centre the match. Stay at least one line off the live tail when there
-         * is room, or a hit on the newest page would leave scroll mode and the
-         * next `n` would be typed to the device. */
+        /* Centre the match. Stay one line off the live tail so new output does
+         * not push it away, except when the match is the newest line and would
+         * be hidden (ZT-089). search_nav keeps n and N working there. */
         int mx  = c->log.sb_count - vis;
         int pos = off - vis / 2;
-        if (pos < 1) pos = 1;
+        if (pos < 1) pos = off > 0 ? 1 : 0;
         if (pos > mx) pos = mx;
-        c->tui.sb_offset = pos > 0 ? pos : 0;
-        c->tui.sb_redraw = true;
+        c->tui.search_nav = true;
+        c->tui.sb_offset  = pos > 0 ? pos : 0;
+        c->tui.sb_redraw  = true;
         return 1;
     }
     return 0;

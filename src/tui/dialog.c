@@ -16,6 +16,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/ioctl.h>
 
 #define DLG_MAX_COLS 3
 #define DLG_KEY_GAP  2 /* between a key and its label       */
@@ -238,16 +239,27 @@ bool dialog_page_key(zt_ctx *c, const unsigned char *buf, size_t n) {
 /* Ctrl+A menu: the commands worth a reminder. Ctrl+A ? lists all of them. */
 void draw_cmd_popup(zt_ctx *c) {
     static const zt_row rows[] = {
-        {.label = "Session", .heading = true},    {.key = "q", .label = "quit"},
-        {.key = "p", .label = "pause or resume"}, {.key = "c", .label = "clear screen"},
-        {.key = "s", .label = "show stats"},      {.key = "b", .label = "send break"},
-        {.key = "r", .label = "reconnect"},       {.label = "View", .heading = true},
-        {.key = "/", .label = "search"},          {.key = "h", .label = "hex"},
-        {.key = "t", .label = "timestamps"},      {.key = "e", .label = "local echo"},
-        {.key = "m", .label = "mouse capture"},   {.label = "Log", .heading = true},
-        {.key = "l", .label = "start or stop"},   {.key = "n", .label = "rename"},
-        {.label = "More", .heading = true},       {.key = "f", .label = "flow control"},
-        {.key = "a", .label = "send ctrl+a"},     {.key = "o", .label = "settings"},
+        {.label = "Session", .heading = true},
+        {.key = "q", .label = "quit"},
+        {.key = "p", .label = "pause or resume"},
+        {.key = "c", .label = "clear screen"},
+        {.key = "s", .label = "show stats"},
+        {.key = "b", .label = "send break"},
+        {.key = "r", .label = "reconnect"},
+        {.key = "w", .label = "DTR and RTS"},
+        {.label = "View", .heading = true},
+        {.key = "/", .label = "search"},
+        {.key = "h", .label = "hex"},
+        {.key = "t", .label = "timestamps"},
+        {.key = "e", .label = "local echo"},
+        {.key = "m", .label = "mouse capture"},
+        {.label = "Log", .heading = true},
+        {.key = "l", .label = "start or stop"},
+        {.key = "n", .label = "rename"},
+        {.label = "More", .heading = true},
+        {.key = "f", .label = "flow control"},
+        {.key = "a", .label = "send ctrl+a"},
+        {.key = "o", .label = "settings"},
         {.key = "?", .label = "all keys"},
     };
     c->tui.dialog_page = 0;
@@ -343,6 +355,34 @@ void draw_settings_page(zt_ctx *c) {
     ob_flush();
 }
 
+/* Control lines (Ctrl+A w). Keys are handled by handle_lines_key(). */
+void draw_lines_dialog(zt_ctx *c) {
+    unsigned    m     = c->serial.modem_lines;
+    const char *owner = serial_rts_owner(c);
+    char        rts[64], in[64];
+#define HL(bit) ((m & (unsigned)(bit)) ? "high" : "low")
+    if (owner)
+        snprintf(rts, sizeof rts, "%s, set by %s", HL(TIOCM_RTS), owner);
+    else
+        snprintf(rts, sizeof rts, "%s", HL(TIOCM_RTS));
+    snprintf(in, sizeof in, "CTS %s   DSR %s   DCD %s   RI %s", HL(TIOCM_CTS), HL(TIOCM_DSR),
+             HL(TIOCM_CAR), HL(TIOCM_RNG));
+    const zt_row rows[] = {
+        {.key = "d", .label = "DTR", .value = HL(TIOCM_DTR)},
+        {.key = owner ? NULL : "r", .label = "RTS", .value = rts},
+        {.key = "D", .label = "pulse DTR", .value = "switch for 100 ms, then back"},
+        {.key   = owner ? NULL : "R",
+         .label = "pulse RTS",
+         .value = "switch for 100 ms, then back"},
+        {.label = "from the device", .value = in},
+    };
+#undef HL
+    c->tui.dialog_page = 0;
+    c->tui.lines_drawn = m;
+    draw_dialog(c, "control lines", ROWS(rows), 1, 46, "letter change   esc close");
+    ob_flush();
+}
+
 /* Every key (Ctrl+A ? or k). */
 void draw_keybind_popup(zt_ctx *c) {
     static const zt_row rows[] = {
@@ -369,6 +409,7 @@ void draw_keybind_popup(zt_ctx *c) {
         {.key = "j", .label = "log format"},
         {.key = "r", .label = "reconnect"},
         {.key = "b", .label = "send break"},
+        {.key = "w", .label = "DTR and RTS"},
         {.key = "a", .label = "send ctrl+a"},
         {.key = "A", .label = "find baud rate"},
         {.key = "f", .label = "flow control"},

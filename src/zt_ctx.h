@@ -147,6 +147,9 @@ typedef enum {
     ZT_THEME__COUNT,
 } zt_theme;
 
+/** What the operator asked of an output line (DTR or RTS). */
+typedef enum { ZT_LINE_KEEP = 0, ZT_LINE_ON, ZT_LINE_OFF } zt_line_want;
+
 /** @brief Log file format. */
 typedef enum {
     ZT_LOG_TEXT = 0, /**< Line-prefixed human-readable (default).                */
@@ -231,7 +234,18 @@ typedef struct zt_ctx {
         char        parity;    /**< 'n' | 'e' | 'o'.                         */
         int         stop_bits; /**< 1 | 2.                                   */
         int         flow;      /**< 0=none, 1=rtscts, 2=xonxoff.             */
-        bool        reconnect;
+
+        /* Output lines set by the operator (--dtr, --rts, Ctrl+A w), applied
+         * again after every reopen. Zero leaves the driver's choice alone. */
+        zt_line_want dtr, rts;
+
+        /* RS-485 (--rs485). Flags are SER_RS485_* from <linux/serial.h>. */
+        bool          rs485;
+        uint32_t      rs485_flags;
+        uint32_t      rs485_before_ms, rs485_after_ms; /**< RTS delays.      */
+        bool          rs485_saved;    /**< rs485_prev holds the old settings. */
+        unsigned char rs485_prev[32]; /**< struct serial_rs485 found at open. */
+        bool          reconnect;
 
         /* Tier 1 — port discovery (USB hot-plug, --port-glob, --match-vid-pid).
          * When set, reconnect_attempt() will re-resolve the device path on every
@@ -311,8 +325,11 @@ typedef struct zt_ctx {
         int dialog_top, dialog_left, dialog_h, dialog_w;
 
         /* Tier 4 — settings menu (minicom-style) */
-        bool settings_mode; /**< Settings dialog is on-screen.            */
-        int  settings_page; /**< 0=serial, 1=screen, 2=kbd, 3=logging.   */
+        bool     settings_mode; /**< Settings dialog is on-screen.            */
+        int      settings_page; /**< 0=serial, 1=screen, 2=kbd, 3=logging.   */
+
+        bool     lines_mode;  /**< DTR/RTS dialog (Ctrl+A w) is on-screen.     */
+        unsigned lines_drawn; /**< Line states that dialog last showed.        */
 
         /* Tier 4 — pager */
         bool pager_mode; /**< less-style navigation over scrollback.   */
@@ -324,6 +341,8 @@ typedef struct zt_ctx {
         int    search_hits;
         int    search_current;
         int    search_line; /**< Last hit as 1 + line_from_bottom; 0 = none.   */
+        bool   search_nav;  /**< On a hit: n/N move between hits, even when the
+                                 hit is so new that nothing is scrolled back. */
 
         /* Unfinished escape sequence at the end of the last stdin read. */
         unsigned char key_pend[32];

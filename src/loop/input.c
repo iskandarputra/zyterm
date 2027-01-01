@@ -41,6 +41,46 @@ void load_history_into_buf(zt_ctx *c) {
     c->tui.cursor    = n;
 }
 
+static bool read_lines(zt_ctx *c) {
+    int m = 0;
+    if (ioctl(c->serial.fd, TIOCMGET, &m) != 0) return false;
+    c->serial.modem_lines = (unsigned)m;
+    return true;
+}
+
+/* Keys in the control-line dialog: d/r switch DTR/RTS, D/R pulse them. The new
+ * state is kept as the operator's wish, so a reconnect restores it. */
+static void handle_lines_key(zt_ctx *c, unsigned char k) {
+    bool is_rts = k == 'r' || k == 'R', pulse = k == 'D' || k == 'R';
+    if (k != 'd' && k != 'D' && !is_rts) {
+        if (k != 0x1B && k != 'q' && k != '\r' && k != '\n') return;
+        c->tui.lines_mode   = false;
+        c->tui.popup_active = false;
+        apply_layout(c);
+        return;
+    }
+    const char *owner = is_rts ? serial_rts_owner(c) : NULL;
+    int         bit   = is_rts ? TIOCM_RTS : TIOCM_DTR;
+    if (owner) return; /* the dialog says who owns it and offers no key */
+    bool ok = c->serial.fd >= 0 && read_lines(c);
+    bool on = ok && !(c->serial.modem_lines & (unsigned)bit);
+    ok      = ok && serial_set_line(c->serial.fd, bit, on) == 0;
+    if (ok && pulse) {
+        /* Bounded, and shorter than the break sent by Ctrl+A b. */
+        usleep(100000);
+        ok = serial_set_line(c->serial.fd, bit, !on) == 0;
+    } else if (ok)
+        *(is_rts ? &c->serial.rts : &c->serial.dtr) = on ? ZT_LINE_ON : ZT_LINE_OFF;
+    if (!ok) {
+        set_flash(c, "%s: %s", is_rts ? "RTS" : "DTR",
+                  c->serial.fd < 0 ? "no device" : strerror(errno));
+        handle_lines_key(c, 0x1B);
+        return;
+    }
+    (void)read_lines(c);
+    draw_lines_dialog(c);
+}
+
 void handle_cmd_key(zt_ctx *c, unsigned char k) {
     c->tui.command_mode = false;
     /* While disconnected, refuse only keys that would talk to a serial
@@ -53,6 +93,8 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         case 'A': /* autobaud probe needs a device */
         case 'b':
         case 'B': /* tcsendbreak */
+        case 'w':
+        case 'W': /* DTR/RTS */
             set_flash(c, "no device \xe2\x80\x94 Ctrl+A r to retry, Ctrl+A x to quit");
             c->tui.popup_active = false;
             return;
@@ -123,6 +165,20 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         else
             set_flash(c, "break failed: %s", strerror(errno));
         break;
+    case 'w':
+    case 'W':
+        if (c->serial.is_socket) {
+            set_flash(c, "DTR and RTS need a local serial port");
+            break;
+        }
+        if (!read_lines(c)) {
+            set_flash(c, "this port has no control lines: %s", strerror(errno));
+            break;
+        }
+        c->tui.lines_mode = true;
+        draw_input(c); /* the prompt still says "command" */
+        draw_lines_dialog(c);
+        return;
     case 'a': {
         unsigned char x = 0x01;
         direct_send(c, &x, 1);
@@ -279,6 +335,7 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         c->tui.search_hits    = 0;
         c->tui.search_current = 0;
         c->tui.search_line    = 0;
+        c->tui.search_nav     = false;
         draw_search_bar(c);
         return;
     case 'k':
@@ -963,6 +1020,11 @@ static void handle_key(zt_ctx *c, const unsigned char *buf, size_t n) {
         return;
     }
 
+    if (c->tui.lines_mode) {
+        if (n == 1) handle_lines_key(c, k);
+        return;
+    }
+
     /* ── Fuzzy-finder keystrokes (Ctrl+A .) ────────────────────────────
      * ZT-008: Ctrl+A . entered fuzzy mode but no route forwarded keystrokes
      * to fuzzy_handle(), so typing/Enter/Esc did nothing and the overlay was
@@ -1047,7 +1109,8 @@ static void handle_key(zt_ctx *c, const unsigned char *buf, size_t n) {
     }
 
     /* In scroll mode with an active search query, n/N cycle hits. */
-    if (c->tui.sb_offset > 0 && c->tui.search_len > 0 && (k == 'n' || k == 'N')) {
+    if ((c->tui.sb_offset > 0 || c->tui.search_nav) && c->tui.search_len > 0 &&
+        (k == 'n' || k == 'N')) {
         int dir = (k == 'n') ? +1 : -1;
         if (search_scrollback(c, dir)) {
             redraw_scrollback(c);
