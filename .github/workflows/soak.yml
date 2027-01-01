@@ -1,0 +1,25 @@
+name: Endurance
+
+on:
+  schedule:
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: 'How long, in seconds'
+        default: '1800'
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    name: 30 minutes
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SECONDS_WANTED: ${{ github.event.inputs.seconds || '1800' }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: make -j4
+      - run: make soak SOAK_SECONDS="$SECONDS_WANTED"

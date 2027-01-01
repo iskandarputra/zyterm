@@ -131,7 +131,8 @@ __attribute__((constructor)) static void session_register_embed_reset(void) {
 }
 
 /* First message of a client that wants more than the plain byte stream: HELLO, a
- * kind ('V' the full view, with its terminal attached; 'I' a line about us), and
+ * kind ('V' the full view, with its terminal attached; 'I' a line about us; 'T' only
+ * the text, which may be followed by what to send at once), and
  * 1 to take the view from another window. */
 #define HELLO     "ZTS1"
 #define HELLO_LEN 6
@@ -216,7 +217,10 @@ void session_tick(zt_ctx *c) {
         ssize_t       n      = recv_fds(att_fds[i], buf, sizeof buf, fds);
         bool          first  = n > 0 && att_new[i];
         if (n > 0) att_new[i] = false;
-        if (first && n == HELLO_LEN && !memcmp(buf, HELLO, 4)) {
+        size_t at = 0;
+        if (first && n >= HELLO_LEN && !memcmp(buf, HELLO "T", 5))
+            at = HELLO_LEN;
+        else if (first && n == HELLO_LEN && !memcmp(buf, HELLO, 4)) {
             if (hello(c, att_fds[i], buf, fds)) att_fds[i] = -1;
             continue;
         }
@@ -224,7 +228,8 @@ void session_tick(zt_ctx *c) {
             if (fds[k] >= 0) close(fds[k]);
         if (n > 0) {
             /* No device right now: drop the keystrokes, keep the client. */
-            if (c->serial.fd >= 0) c->core.tx_direct(c, buf, (size_t)n);
+            if (c->serial.fd >= 0 && (size_t)n > at)
+                c->core.tx_direct(c, buf + at, (size_t)n - at);
         } else if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
             close(att_fds[i]);
             att_fds[i] = -1;
@@ -232,12 +237,14 @@ void session_tick(zt_ctx *c) {
     }
 }
 
-/* A client that is a terminal asks at once; give it a moment to. */
+/* Ours say at once what they want, but on a busy computer "at once" can take a while:
+ * device text sent before that was taken for the answer (ZT-099). Only a foreign
+ * client, such as socat, says nothing and waits for this to pass. */
 static bool att_hold(int i) {
     if (!att_new[i]) return false;
     struct timespec t;
     now(&t);
-    if (ts_diff_sec(&t, &att_since[i]) < 0.2) return true;
+    if (ts_diff_sec(&t, &att_since[i]) < 2.0) return true;
     att_new[i] = false;
     return false;
 }
@@ -370,7 +377,8 @@ int session_attach(const char *name, bool take) {
         fprintf(
             stderr,
             "[plain text view: another window has the full one. Move it here with --take]\n");
-    }
+    } else
+        (void)!send(fd, HELLO "T", HELLO_LEN, MSG_NOSIGNAL);
     /* stdin may be a pipe (`echo reset | zyterm --attach x`): only touch the
      * terminal settings when there is a terminal. */
     struct termios old_t;

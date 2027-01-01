@@ -7,7 +7,7 @@
  * consumer's two-span drain, all on hand-rolled release/acquire atomics — was
  * unexercised. Here a real worker thread drains a pipe into the ring while the
  * main thread drains the ring, and we assert byte-exact ordering across a wrap
- * and a documented drop-on-overflow. Build/run this under -fsanitize=thread to
+ * and waiting when full. Build/run this under -fsanitize=thread to
  * check the happens-before edges. @author Iskandar Putra @license MIT
  */
 #define _GNU_SOURCE 1
@@ -145,50 +145,48 @@ int main(void) {
         free(out);
     }
 
-    SECTION("SPSC ring — overflow drops the tail, never corrupts the prefix");
+    SECTION("SPSC ring — full: waits, loses nothing (ZT-097)");
     {
         int p[2];
         if (pipe(p) != 0) return 1;
-        int fl = fcntl(p[0], F_GETFL, 0);
-        fcntl(p[0], F_SETFL, fl | O_NONBLOCK);
+        for (int i = 0; i < 2; i++)
+            fcntl(p[i], F_SETFL, fcntl(p[i], F_GETFL, 0) | O_NONBLOCK);
         zt_ctx c;
         ring_ctx(&c, p[0]);
         rx_thread_start(&c);
 
-        /* Flood ~2x the ring with no draining: the producer fills to capacity
-         * then drops. The worker still empties the pipe (dropping ring
-         * overflow), so our writes complete. */
-        const size_t N   = (size_t)ZT_SPSC_CAP * 2;
-        size_t       w   = 0;
-        size_t       seq = 0;
-        while (w < N) {
-            unsigned char chunk[32768];
+        /* Nobody drains: the ring fills, then the pipe, then the sender has to stop. */
+        size_t sent = 0;
+        int    idle = 0;
+        while (idle < 50 && sent < (size_t)ZT_SPSC_CAP * 4) {
+            unsigned char chunk[4096];
             for (size_t i = 0; i < sizeof chunk; i++)
-                chunk[i] = PAT(seq + i);
+                chunk[i] = PAT(sent + i);
             ssize_t k = write(p[1], chunk, sizeof chunk);
             if (k > 0) {
-                w += (size_t)k;
-                seq += (size_t)k;
+                sent += (size_t)k;
+                idle = 0;
+            } else {
+                idle++;
+                usleep(2000);
             }
         }
-        usleep(100000); /* let the worker finish reading + dropping */
+        ASSERT(sent >= (size_t)ZT_SPSC_CAP && sent < (size_t)ZT_SPSC_CAP * 2,
+               "the sender is stopped once the ring and the pipe are full");
+        unsigned char *out = malloc(sent + 1);
+        size_t         got = drain_upto(&c, out, sent, 2000);
+        size_t         ok  = 0;
+        while (ok < got && out[ok] == PAT(ok))
+            ok++;
+        ASSERT(got == sent && ok == sent, "every byte arrives, in order");
 
-        unsigned char *out = malloc(ZT_SPSC_CAP);
-        size_t         got = drain_upto(&c, out, ZT_SPSC_CAP, 2000);
-        ASSERT(got <= (size_t)ZT_SPSC_CAP, "buffered no more than one ring capacity");
-        ASSERT(got >= (size_t)ZT_SPSC_CAP - 65536, "buffered close to a full ring");
-        int prefix_ok = 1;
-        for (size_t i = 0; i < got; i++)
-            if (out[i] != PAT(i)) {
-                prefix_ok = 0;
-                break;
-            }
-        ASSERT(prefix_ok,
-               "drained bytes are a correct contiguous prefix (drop-tail, no corruption)");
-        ASSERT(atomic_load_explicit(&c.serial.spsc_dropped, memory_order_relaxed) > 0,
-               "overflow is accounted in spsc_dropped (not a silent drop)");
-
+        /* Stopping must not wait for room. */
+        for (int i = 0; i < 400; i++) {
+            unsigned char chunk[4096] = {0};
+            if (write(p[1], chunk, sizeof chunk) < 0) usleep(1000);
+        }
         rx_thread_stop(&c);
+        ASSERT(!rx_thread_is_running(&c), "stops while the ring is full");
         close(p[0]);
         close(p[1]);
         free(out);

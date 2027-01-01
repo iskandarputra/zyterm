@@ -9,6 +9,7 @@
  * @license MIT
  */
 #define _GNU_SOURCE 1
+#include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -88,6 +89,48 @@ int main(void) {
 
     close(fd);
     unlink(tmpl);
+
+    SECTION("rotation never cuts a line (ZT-096)");
+    char dir[] = "/tmp/zyterm_rot_XXXXXX", path[64], cmd[80];
+    ASSERT(mkdtemp(dir) != NULL, "temp dir");
+    snprintf(path, sizeof path, "%s/log", dir);
+    c.log.path       = path;
+    c.log.max_bytes  = 100;
+    c.log.bytes      = 0;
+    c.log.line_start = true;
+    c.log.fd         = open(path, O_WRONLY | O_CREAT | O_APPEND, 0600);
+    /* In pieces that never end with the line. */
+    log_write(&c, (const unsigned char *)"one 1111111111", 14);
+    for (int i = 0; i < 8; i++)
+        log_write(&c, (const unsigned char *)"1111111111\ntwo 2222222222\none 1111111111", 40);
+    close(c.log.fd);
+    int files = 0, lines = 0, cut = 0;
+    for (int i = 0; i < 2; i++) {
+        char name[80], line[256];
+        snprintf(name, sizeof name, "%s%s", path, i ? ".1" : "");
+        FILE *f = fopen(name, "r");
+        if (!f) continue;
+        files++;
+        while (fgets(line, sizeof line, f)) {
+            char *b = strstr(line, "] "), *last = strrchr(line, '[');
+            if (!strchr(line, '\n')) continue; /* still being written */
+            lines++;
+            if (line[0] != '[' || last != line || !b ||
+                (strcmp(b + 2, "two 2222222222\n") && strcmp(b + 2, "one 11111111111111111111\n")))
+                cut++;
+        }
+        fclose(f);
+    }
+    ASSERT(files == 2 && lines > 2, "the log was rotated");
+    ASSERT(cut == 0, "every line is whole, with one time stamp");
+    /* A line that never ends can't hold the log up for ever. */
+    c.log.fd = open(path, O_WRONLY | O_TRUNC | O_APPEND);
+    for (int i = 0; i < 40; i++)
+        log_write(&c, (const unsigned char *)"xxxxxxxxxx", 10);
+    ASSERT(c.log.bytes < 300, "an endless line is rotated too");
+    close(c.log.fd);
+    snprintf(cmd, sizeof cmd, "rm -r %s", dir);
+    ASSERT(system(cmd) == 0, "clean up");
 
     fprintf(stderr, "\n========================================\n");
     fprintf(stderr, "%d passed, %d failed\n", g_pass, g_fail);

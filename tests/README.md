@@ -23,6 +23,10 @@ make -C tests unit   # only the unit tier
 make -C tests pty    # only the pty harness
 ```
 
+`make soak` is a tier of its own, for Linux: three sessions with a fast device, while cables are pulled and
+windows come and go at random. It fails if the log misses or changes a byte, or memory grows. It prints a seed;
+`make soak SOAK_ARGS="--seed N"` makes the same choices again. See [`soak/soak.py`](soak/soak.py).
+
 Or use the build helper:
 
 ```sh

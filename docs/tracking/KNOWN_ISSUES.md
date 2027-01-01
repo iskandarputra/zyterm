@@ -47,6 +47,10 @@ Regression tests: `tests/unit/test_open.c`.
 | ZT-093 | 🟠 | data loss | **Fixed** — Two programs could open the same port, and each then got a part of the received data. zyterm now takes a `flock` on the port, respects lock files in `/var/lock`, and says when another program has it. A program that checks neither, such as minicom started second, can still open the port. `src/serial/serial.c`. |
 | ZT-094 | 🟠 | memsafety | **Fixed** — `--profile-save` with `--log-format candump` read past the end of a table of names. Reading and writing a profile now share one table per setting. `src/ext/profile.c`. |
 | ZT-095 | ⚪ | data loss | **Fixed** — Saving a profile emptied the old file first, so a full disk left nothing. It is now written to a new file that takes the name. `src/ext/profile.c`. |
+| ZT-096 | 🟠 | data loss | **Fixed** — When `--log-max-kb` rotated a text log in the middle of a line, the line was cut in two and a time stamp put inside it. Logs now rotate between lines. Found by `make soak`. `src/log/logio.c`. |
+| ZT-097 | 🔴 | data loss | **Fixed** — With `--threaded`, data that came faster than zyterm could show it was thrown away once 1 MiB was waiting, and was missing in the log too. Found by `make soak`. `src/loop/rx_thread.c`. |
+| ZT-098 | 🟠 | hooks | **Fixed** — `--on-connect` and `--on-disconnect` were skipped if the link had changed less than 100 ms before, so a login could be missing. A server that hung up at once was also called again dozens of times a second, now once. Found by `make soak`. `src/ext/hooks.c`, `src/loop/reconnect.c`. |
+| ZT-099 | ⚪ | sessions | **Fixed** — On a busy computer `--attach` could fail with "no answer": a session sent device text to a new window that had not made its request within 0.2 s. Found while looking into a `make soak` result. `src/net/session.c`. |
 
 ### 2027-01 wave — interface redesign (ZT-080 …)
 
@@ -55,7 +59,7 @@ Found while redesigning the interface. Regression tests: `tests/unit/test_ui.c`.
 | ID | Sev | Area | Resolution |
 |----|-----|------|------------|
 | ZT-080 | 🟠 | tui | **Fixed** — The two halves of the status bar overwrote each other below about 90 columns, and the overflow wrapped onto the output. Items now have priorities and are dropped or shortened until they fit. `src/tui/hud.c`. |
-| ZT-081 | 🟠 | dead feature | **Fixed** — The sparkline and the dropped-byte count were documented as part of the status bar, but nothing drew them. `src/tui/hud.c`. |
+| ZT-081 | 🟠 | dead feature | **Fixed** — The sparkline and the dropped-byte count were documented as part of the status bar, but nothing drew them (the count is gone since ZT-097). `src/tui/hud.c`. |
 | ZT-082 | ⚪ | output path | **Fixed** — The start-up message bypassed the output buffer (INVARIANTS §6), so `--rec` missed it. The first frame also computed the uptime from an unset start time. `src/loop/runtime.c`. |
 | ZT-083 | 🟠 | tui | **Fixed** — The next repaint drew the normal input bar over the search and rename prompts, hiding what was typed. `src/tui/hud.c`. |
 | ZT-084 | 🟠 | tui | **Fixed** — Pop-ups hid the cursor and nothing showed it again. `apply_layout()` does now. `src/tui/hud.c`. |
@@ -209,4 +213,4 @@ don't-regress rule in [INVARIANTS.md](../invariants/INVARIANTS.md):
 - **F — Advertised-but-dead code** (ZT-008, ZT-019, ZT-023): the fuzzy finder is wired and bounded;
   the OSC 8 rewrite + its inert toggle were removed (2026-07-04) → [STATUS.md](STATUS.md).
 
-_Last updated: 2027-01-01 — ZT-079 and ZT-093 … ZT-095 fixed; none open._
+_Last updated: 2027-01-01 — ZT-079 and ZT-093 … ZT-099 fixed; none open._

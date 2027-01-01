@@ -194,10 +194,7 @@ static void test_status_bar(void) {
     ASSERT(strstr(h, "ttyUSB0") && !strstr(h, "/dev/"), "short device name");
     ASSERT(strstr(h, "115200 8N1") != NULL, "speed and format");
     ASSERT(strstr(h, "\xe2\x96\x81\xe2\x96\x81") != NULL, "sparkline is drawn (ZT-081)");
-    ASSERT(strstr(h, "dropped") == NULL, "no drop count while nothing was lost");
 
-    atomic_store(&c.serial.spsc_dropped, 2048ull);
-    ASSERT(strstr(hud(&c), "dropped 2.0K") != NULL, "lost bytes are shown (ZT-081)");
     c.tui.disconnected = true;
     ASSERT(strstr(hud(&c), "LINK LOST") != NULL, "lost link has a word, not just a colour");
     c.tui.never_connected = true;
@@ -224,7 +221,6 @@ static void test_status_bar_fits(void) {
             if (variant & 1) {
                 c.tui.disconnected = true;
                 c.log.hex_mode = c.proto.local_echo = c.proto.show_ts = true;
-                atomic_store(&c.serial.spsc_dropped, 999999ull);
             }
             if (variant & 2) {
                 c.serial.device = "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0";

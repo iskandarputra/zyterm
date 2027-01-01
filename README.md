@@ -189,6 +189,9 @@ Grab the latest `.deb` (amd64 or arm64) from the [Releases page](https://github.
 sudo dpkg -i zyterm_*.deb
 ```
 
+To check where a download comes from (releases after 1.7.0): `gh attestation verify zyterm_*.deb --repo iskandarputra/zyterm`.
+Without the GitHub tool, `sha256sum -c --ignore-missing SHA256SUMS` finds a damaged file.
+
 ### Homebrew (macOS beta, Linux)
 
 ```sh

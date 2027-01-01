@@ -80,33 +80,30 @@ static void wake_main(zt_ctx *c, spsc_ring_t *r) {
     n = write(c->serial.spsc_wake_pipe[1], &w, 1); /* never fills: at most two in flight */
 }
 
-static void ring_put(zt_ctx *c, spsc_ring_t *r, const unsigned char *src, size_t n) {
-    size_t head    = atomic_load_explicit(&r->head, memory_order_relaxed);
-    size_t tail    = atomic_load_explicit(&r->tail, memory_order_acquire);
-    size_t free_sp = r->cap - (head - tail);
-    size_t wr      = n < free_sp ? n : free_sp;
-    if (wr < n) /* ring full: account the dropped tail (INVARIANTS §4) */
-        atomic_fetch_add_explicit(&c->serial.spsc_dropped, (unsigned long long)(n - wr),
-                                  memory_order_relaxed);
-    /* Copy in up to two contiguous spans across the wrap (mirrors the
-     * consumer in rx_thread_drain). */
-    size_t off   = head & (r->cap - 1);
-    size_t first = (r->cap - off < wr) ? (r->cap - off) : wr;
-    memcpy(r->buf + off, src, first);
-    if (wr > first) memcpy(r->buf, src + first, wr - first);
-    atomic_store_explicit(&r->head, head + wr, memory_order_release);
-    wake_main(c, r);
+/* Room for a read without wrapping. While the ring is full this waits, and the bytes
+ * stay in the kernel, where flow control can stop the sender (ZT-097). 0 = stop. */
+static size_t ring_room(spsc_ring_t *r, size_t head) {
+    while (atomic_load_explicit(&r->running, memory_order_acquire)) {
+        size_t free_sp = r->cap - (head - atomic_load_explicit(&r->tail, memory_order_acquire));
+        size_t to_end  = r->cap - (head & (r->cap - 1));
+        if (free_sp) return free_sp < to_end ? free_sp : to_end;
+        struct pollfd stop = {.fd = r->stop_fd[0], .events = POLLIN};
+        (void)zt_poll(&stop, 1, 1);
+    }
+    return 0;
 }
 
 /* Read until the fd has nothing more to give. Returns false when the link is
  * gone. A VMIN=0 tty reads 0 when merely idle, so 0 means end-of-stream only on
  * a socket or together with a hangup. */
 static bool drain_fd(zt_ctx *c, spsc_ring_t *r, int fd, bool hup) {
-    unsigned char tmp[ZT_READ_CHUNK];
-    while (atomic_load_explicit(&r->running, memory_order_acquire)) {
-        ssize_t n = read(fd, tmp, sizeof tmp);
+    size_t head = atomic_load_explicit(&r->head, memory_order_relaxed), room;
+    while ((room = ring_room(r, head)) > 0) {
+        ssize_t n = read(fd, r->buf + (head & (r->cap - 1)), room);
         if (n > 0) {
-            ring_put(c, r, tmp, (size_t)n);
+            head += (size_t)n;
+            atomic_store_explicit(&r->head, head, memory_order_release);
+            wake_main(c, r);
             continue;
         }
         if (n < 0 && errno == EINTR) continue;

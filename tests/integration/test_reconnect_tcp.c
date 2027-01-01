@@ -19,6 +19,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 static int g_pass, g_fail;
@@ -31,6 +32,12 @@ static int g_pass, g_fail;
             fprintf(stderr, "  FAIL  %s (%s:%d)\n", (msg), __FILE__, __LINE__);                \
         }                                                                                      \
     } while (0)
+
+static long ms_now(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return t.tv_sec * 1000 + t.tv_nsec / 1000000;
+}
 
 /* Read the UI until @p want shows up or @p ms pass. */
 static int ui_wait(int ui, const char *want, int ms) {
@@ -74,9 +81,9 @@ static void run(const char *bin, const char *extra) {
     pid_t          pid = forkpty(&ui, NULL, NULL, &ws);
     if (pid == 0) {
         if (extra)
-            execl(bin, bin, extra, url, (char *)NULL);
+            execl(bin, bin, extra, "--on-connect", "send:HI\\r", url, (char *)NULL);
         else
-            execl(bin, bin, url, (char *)NULL);
+            execl(bin, bin, "--on-connect", "send:HI\\r", url, (char *)NULL);
         _exit(127);
     }
     int s = accept_wait(lfd, ui, 5000);
@@ -90,6 +97,26 @@ static void run(const char *bin, const char *extra) {
                "data flows after reconnect");
         close(s);
     }
+    /* A peer that hangs up at once: called about once a second, and the hook runs each
+     * time (ZT-098). */
+    int  greeted = 0;
+    long began   = ms_now();
+    for (int i = 0; i < 3; i++) {
+        s = accept_wait(lfd, ui, 8000);
+        for (int t = 0; s >= 0 && t < 3000; t += 50) { /* and keep the UI drained */
+            struct pollfd p[2] = {{.fd = s, .events = POLLIN}, {.fd = ui, .events = POLLIN}};
+            char          b[4096];
+            if (poll(p, 2, 50) <= 0) continue;
+            if (p[0].revents) {
+                greeted += read(s, b, sizeof b) == 3;
+                break;
+            }
+            if (p[1].revents && read(ui, b, sizeof b) <= 0) break;
+        }
+        if (s >= 0) close(s);
+    }
+    ASSERT(greeted == 3, "--on-connect runs on every connection");
+    ASSERT(ms_now() - began > 1500, "and a peer that hangs up is not hammered");
     kill(pid, SIGTERM);
     int st = 0;
     for (int i = 0; i < 100 && waitpid(pid, &st, WNOHANG) == 0; i++) {

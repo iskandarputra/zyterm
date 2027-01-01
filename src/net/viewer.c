@@ -203,7 +203,13 @@ int session_view(int sock, const char *name, const viewer_term *t) {
         fprintf(stderr, "\r\n[session %s was opened in another window]\n", name);
     else if (m == 'E')
         fprintf(stderr, "\r\n[session %s ended]\n", name);
-    else {
+    else if (session_running(name)) { /* see session_viewer_tick() */
+        fprintf(stderr,
+                "\r\nzyterm: this window took no output for 2 s and was let go. "
+                "The session goes on: zyterm --attach %s\n",
+                name);
+        return 1;
+    } else {
         fprintf(stderr, "\r\nzyterm: session %s ended unexpectedly\n", name);
         return 1;
     }

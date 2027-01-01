@@ -32,9 +32,10 @@ and links into `./zyterm`.
 |-----------------------|----------|
 | `make` / `make all`   | `./zyterm` (release, `-O3`). |
 | `make debug`          | `-O0 -g3 -DZT_DEBUG`. |
-| `make release`        | adds `-flto -march=native -DNDEBUG`. |
+| `make release`        | adds `-flto -DNDEBUG`. |
 | `make zyterm_embed.a` | static archive for embedders — all objects **except** `main.o` (`Makefile:89`). |
 | `make test`           | builds the archive, then runs unit + pty + integration suites. |
+| `make soak`           | endurance test, `SOAK_SECONDS=60`. Run it after changes to reading, logging, sessions or reconnecting. |
 | `make format`         | `clang-format -i` across `src/` + `include/`. |
 | `make format-check`   | dry-run format check (what CI runs). |
 | `make lint`           | `cppcheck --enable=all` across `src/`. |

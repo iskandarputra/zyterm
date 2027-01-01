@@ -234,7 +234,7 @@ the command line and implemented in `src/ext/hooks.c`:
 | `--on-connect '<ACTION>'`     | the device opens                                     |
 | `--on-disconnect '<ACTION>'`  | the device closes / hangs up                         |
 
-Up to 16 hooks may be registered total (`ZT_HOOK_MAX`, `src/ext/hooks.c:51`). Each hook
+Up to 16 hooks may be registered total (`ZT_HOOK_MAX`, `src/ext/hooks.c:51`). Each `--on-match` hook
 is rate-limited to fire at most once per 100 ms, so a device spewing the same line cannot
 fork thousands of children (`src/ext/hooks.c:52`).
 

@@ -76,7 +76,7 @@ The screen is split into three zones:
 - A **status bar** at the top, with a thin line under it. On the left: the device
   (● connected, ○ not), speed and format, a small graph of the last four seconds
   of traffic, the current rate, and totals. On the right: short messages, then
-  anything that needs attention (`LINK LOST`, `PAUSED`, `dropped 2.0K`), then
+  anything that needs attention (`LINK LOST`, `PAUSED`), then
   active modes (`LOG`, `HEX`, `ECHO`, `TIME`, `SCROLL 42%`) and the uptime.
 - A large **scrollback body** in the middle where received bytes land.
 - An **input bar** at the bottom — the line you're composing before you send it.

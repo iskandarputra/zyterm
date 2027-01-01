@@ -240,7 +240,7 @@ Its correctness rests on a strict ownership split and the SPSC memory ordering. 
   index.** The producer publishes `head` with `release` after filling the ring; the consumer reads
   `head` with `acquire` before copying. Neither side may downgrade the cross-thread store/load to
   relaxed.
-  - `where`: producer `ring_put`, consumer `rx_thread_drain` in `src/loop/rx_thread.c`.
+  - `where`: producer `drain_fd`, consumer `rx_thread_drain` in `src/loop/rx_thread.c`.
 
 - **A wake-up is acknowledged before the final look at the ring.** The worker writes the wake pipe
   only when `wake_pending` goes 0→1. The consumer, on finding the ring empty, empties the pipe,
@@ -248,6 +248,10 @@ Its correctness rests on a strict ownership split and the SPSC memory ordering. 
   wake-up; returning without emptying the pipe makes `poll()` spin.
   - `where`: `wake_main` / `rx_thread_drain` in `src/loop/rx_thread.c`. Closed
     [ZT-052](../tracking/KNOWN_ISSUES.md).
+
+- **A full ring makes the worker wait; it never drops.** The bytes stay in the kernel, so flow control works as it
+  does without `--threaded`. The wait watches `stop_fd`, so that stopping never waits for room.
+  - `where`: `ring_room` in `src/loop/rx_thread.c`. Closed [ZT-097](../tracking/KNOWN_ISSUES.md).
 
 - **`r->running`, `r->local_fd` and `r->stop_fd` are the shutdown handshake.** Stop flips `running`
   (release), exchanges `local_fd` to `-1`, signals the `stop_fd` eventfd that wakes the worker's
@@ -563,12 +567,13 @@ pipeline. See [`ops/RELEASE.md`](../ops/RELEASE.md) and
   integration under `zyterm_embed.a`). A change must not regress any matrix cell.
   - `where`: `.github/workflows/ci.yml`; `make test` target in the `Makefile`.
 
-- **OPEN ITEM — release builds must carry hardening flags and drop `-march=native`.** The current
-  release build lacks hardening flags (`-D_FORTIFY_SOURCE`, `-fstack-protector-strong`, RELRO,
-  etc.) and uses `-march=native`, which makes the `.deb` non-portable across CPUs. This is a known
-  gap, **not** a satisfied invariant.
-  - `where`: release flags in the `Makefile` release target. Tracked in
-    [`plans/RELIABILITY_HARDENING.md`](../plans/RELIABILITY_HARDENING.md).
+- **Our own builds are hardened, and no build is tuned for one CPU.** `HARDEN` and `LDFLAGS` in the `Makefile` ask for
+  PIE, full RELRO, stack protector and fortify; `make hardening-check` looks for them in the binary, in CI and before a
+  release is packaged. A distribution's own `CFLAGS` replace ours. `-march=native` is not used.
+  - `where`: `Makefile`; `.github/workflows/release.yml`.
+
+- **`make soak` passes.** Nothing the device sent may be missing from the log, whatever happens around it.
+  - `where`: `tests/soak/soak.py`; CI runs a minute of it, `.github/workflows/soak.yml` 30 minutes weekly.
 
 ---
 

@@ -155,9 +155,9 @@ serial fd. `head`/`tail` are free-running monotonic counters; the byte index is 
 size_t head    = load(head, relaxed);          /* we are the only writer */
 size_t tail    = load(tail, acquire);           /* see consumer's progress */
 size_t free_sp = r->cap - (head - tail);        /* monotonic-counter math */
-size_t wr      = (n < free_sp) ? n : free_sp;   /* clamp to free space */
-... copy wr bytes, each at (head + i) & (cap - 1) ...
-store(head, head + wr, release);                /* publish */
+size_t room    = min(free_sp, cap - (head & (cap - 1)));  /* up to the wrap */
+ssize_t n      = read(fd, buf + (head & (cap - 1)), room);
+store(head, head + n, release);                /* publish */
 wake_main(c);
 ```
 
@@ -166,8 +166,9 @@ reads `tail` `acquire` and publishes `head` `release` — that pairing is what m
 bytes visible to the consumer before the new `head` is. `free_sp` works without modular
 arithmetic precisely because both counters are unbounded and only masked at access time.
 
-> **Drop-tail when full.** If `n > free_sp`, only `free_sp` bytes are written and the remainder is
-> dropped and counted in `serial.spsc_dropped`, which the HUD and `--metrics` report.
+> **Full means wait.** The worker reads straight into the free part of the ring, so it never holds bytes
+> without a place for them. With no room it looks again every millisecond (`ring_room`) and leaves the data in the
+> kernel, where flow control can stop the sender. It used to drop them (ZT-097).
 
 **Consumer side** (`rx_thread_drain`, `rx_thread.c:208`). Loads `tail` `relaxed` and `head`
 `acquire`; `avail = head - tail`. It copies up to `cap` bytes in **at most two contiguous

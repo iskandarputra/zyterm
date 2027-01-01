@@ -33,6 +33,11 @@
 void log_rotate_if_needed(zt_ctx *c) {
     if (c->log.fd < 0 || !c->log.max_bytes || c->log.bytes < c->log.max_bytes) return;
     if (!c->log.path) return;
+    /* Not in the middle of a line: its second half would start the next file, with a
+     * time stamp of its own (ZT-092). Unless the line never ends. */
+    bool open_line = !c->log.line_start || (c->proto.tx_ts && !c->proto.tx_line_start);
+    if (c->log.format == ZT_LOG_TEXT && open_line && c->log.bytes / 2 < c->log.max_bytes)
+        return;
     char rot[PATH_MAX_LEN];
     snprintf(rot, sizeof rot, "%s.1", c->log.path);
     close(c->log.fd);
@@ -46,8 +51,7 @@ void log_rotate_if_needed(zt_ctx *c) {
     c->log.fd = open(c->log.path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
     if (c->log.fd < 0)
         log_notice(c, "log rotate: reopen %s failed: %s", c->log.path, strerror(errno));
-    c->log.bytes      = 0;
-    c->log.line_start = true;
+    c->log.bytes = 0;
 }
 
 void log_write_raw(zt_ctx *c, const unsigned char *buf, size_t n) {
@@ -129,6 +133,12 @@ void log_write(zt_ctx *c, const unsigned char *buf, size_t n) {
         }
         i += span;
         c->log.line_start = nl != NULL;
+        /* Here, because at full speed a chunk hardly ever ends with a line. */
+        if (nl && c->log.max_bytes && c->log.bytes + o >= c->log.max_bytes) {
+            log_write_raw(c, out, o);
+            o = 0;
+            log_rotate_if_needed(c);
+        }
     }
     log_write_raw(c, out, o);
     log_rotate_if_needed(c);

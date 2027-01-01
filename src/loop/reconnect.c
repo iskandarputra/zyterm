@@ -32,9 +32,11 @@
 
 /* Why the last attempt failed, if it is something the operator can act on. Empty
  * while the device is simply not there. */
-static char s_why[160];
+static char            s_why[160];
 
-static void note_failure(zt_ctx *c, int err) {
+static struct timespec s_up; /* when the link came back last */
+
+static void            note_failure(zt_ctx *c, int err) {
     s_why[0] = '\0';
     errno    = err;
     if (err == EBUSY)
@@ -170,7 +172,10 @@ void run_reconnect_loop(zt_ctx *c) {
     struct timespec last_try;
     now(&last_try);
     s_why[0] = '\0';
-    if (c->serial.is_socket) (void)reconnect_attempt(c); /* only starts it */
+    /* A socket can try at once, unless the last link ended as soon as it began: a server
+     * that hangs up on us would be called dozens of times a second (ZT-098). */
+    if (c->serial.is_socket && ts_diff_sec(&last_try, &s_up) * 1000.0 >= ZT_RECONNECT_MS)
+        (void)reconnect_attempt(c); /* only starts it */
     while (!zt_g_quit) {
         if (zt_g_winch) {
             zt_g_winch = 0;
@@ -243,6 +248,7 @@ void run_reconnect_loop(zt_ctx *c) {
             /* Restart the RX worker (if --threaded) now that
              * c->serial.fd is valid again — it'll dup the new fd. */
             rx_thread_unpause(c);
+            now(&s_up);
             c->tui.popup_active = false;
             c->tui.disconnected = false;
             /* Don't yank the view out from under a user mid-scroll —
