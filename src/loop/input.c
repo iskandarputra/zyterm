@@ -233,6 +233,13 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         }
         set_flash(c, "start with --detach NAME to leave a session running");
         break;
+    case 'z':
+        if (!c->ext.script) {
+            script_prompt(c);
+            return;
+        }
+        script_stop(c, "stopped with Ctrl+A z");
+        break;
     case 'V': send_window_size(c); break;
     case 'u': xfer_prompt(c, true); return;
     case 'U': xfer_prompt(c, false); return;

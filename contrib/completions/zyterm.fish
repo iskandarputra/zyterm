@@ -38,6 +38,8 @@ complete -c zyterm -l replay -d 'replay a capture' -r -F
 complete -c zyterm -l replay-speed -d 'replay speed' -x
 complete -c zyterm -l rec -d 'record an asciinema cast' -r -F
 complete -c zyterm -l diff -d 'compare two captures' -r -F
+complete -c zyterm -l script -d 'run a script' -r -F
+complete -c zyterm -l script-check -d 'check a script and exit' -r -F
 
 # Protocol
 complete -c zyterm -l frame -d 'frame decoder' -x -a 'raw cobs slip hdlc lenpfx'

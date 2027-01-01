@@ -12,7 +12,7 @@ _zyterm() {
         --no-reconnect --port-glob --match-vid-pid --map-out --map-in --threaded
         --autobaud
         -l --log --log-max-kb --log-format --tx-ts --mute-dbg --mute-inf --dump
-        --replay --replay-speed --rec --diff
+        --replay --replay-speed --rec --diff --script --script-check
         --frame --crc
         --http --webroot --http-cors --http-token --metrics
         --detach --headless --attach --take --sessions --filter --profile
@@ -23,7 +23,8 @@ _zyterm() {
     "
 
     case "$prev" in
-        --send|--receive|-l|--log|--replay|--rec|--diff|--metrics)
+        --send|--receive|-l|--log|--replay|--rec|--diff|--script|\
+            --script-check|--metrics)
             _filedir; return 0 ;;
         --protocol)
             COMPREPLY=( $(compgen -W "ymodem xmodem zmodem" -- "$cur") ); return 0 ;;

@@ -14,6 +14,7 @@
 #include "zyterm/internal/loop.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <glob.h>
 #include <limits.h>
 #include <poll.h>
@@ -200,6 +201,7 @@ int run_transfer(zt_ctx *c, zt_xfer_proto proto, bool send, const char *path) {
 void xfer_prompt(zt_ctx *c, bool send) {
     c->xfer.sending      = send;
     c->xfer.ask          = 1;
+    c->xfer.ask_script   = false;
     c->tui.rename_len    = 0; /* the line editor is shared with "rename log" */
     c->tui.rename_buf[0] = '\0';
     apply_layout(c); /* wipes the command menu */
@@ -210,6 +212,18 @@ static void prompt_close(zt_ctx *c) {
     c->xfer.ask         = 0;
     c->tui.popup_active = false;
     apply_layout(c);
+}
+
+int xfer_send_file(zt_ctx *c, int proto, const char *path) {
+    int rc = xfer_run(c, (zt_xfer_proto)proto, true, path);
+    if (zt_g_ui_active) prompt_close(c);
+    return rc;
+}
+
+void script_prompt(zt_ctx *c) {
+    xfer_prompt(c, true);
+    c->xfer.ask_script = true;
+    draw_xfer_bar(c);
 }
 
 static void expand_home(const char *in, char *out, size_t cap) {
@@ -261,6 +275,20 @@ static void path_entered(zt_ctx *c) {
     if (c->xfer.sending && (!found || S_ISDIR(st.st_mode))) {
         set_flash(c, "%s: %s", c->xfer.path, found ? "is a directory" : strerror(errno));
         return; /* keep the prompt: most likely a typo */
+    }
+    if (c->xfer.ask_script) {
+        prompt_close(c);
+        /* Parse errors go to stderr, which is the screen here: only the count of
+         * them would fit anyway, so point at the tool that lists them. */
+        int keep = dup(STDERR_FILENO), nul = open("/dev/null", O_WRONLY | O_CLOEXEC);
+        dup2(nul, STDERR_FILENO);
+        int rc = script_start(c, c->xfer.path);
+        dup2(keep, STDERR_FILENO);
+        close(keep);
+        close(nul);
+        set_flash(c, rc ? "script has errors: zyterm --script-check %s" : "running %s",
+                  c->xfer.path);
+        return;
     }
     c->xfer.ask = 2;
     draw_input(c);

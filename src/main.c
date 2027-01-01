@@ -210,6 +210,9 @@ static void usage(const char *a0) {
              "pipe RX through `sh -c <cmd>` before display");
     help_cont(fp, tty, "e.g. --filter 'grep -v noise'");
     help_row(fp, tty, NULL, "--diff", "<a> <b>", "diff two capture files and exit");
+    help_row(fp, tty, NULL, "--script", "<file>", "run a script (Ctrl+A z)");
+    help_cont(fp, tty, "with --dump: exit with the script's status");
+    help_row(fp, tty, NULL, "--script-check", "<file>", "check a script for mistakes and exit");
     fputc('\n', fp);
 
     /* Clipboard */
@@ -433,6 +436,8 @@ int zyterm_main(int argc, char **argv) {
         OPT_DTR,
         OPT_RTS,
         OPT_RS485,
+        OPT_SCRIPT,
+        OPT_SCRIPT_CHECK,
         OPT_TAKE,
         OPT_HEADLESS,
         OPT_SESSIONS,
@@ -495,6 +500,8 @@ int zyterm_main(int argc, char **argv) {
         {"dtr", required_argument, NULL, OPT_DTR},
         {"rts", required_argument, NULL, OPT_RTS},
         {"rs485", optional_argument, NULL, OPT_RS485},
+        {"script", required_argument, NULL, OPT_SCRIPT},
+        {"script-check", required_argument, NULL, OPT_SCRIPT_CHECK},
         {"take", no_argument, NULL, OPT_TAKE},
         {"headless", no_argument, NULL, OPT_HEADLESS},
         {"sessions", no_argument, NULL, OPT_SESSIONS},
@@ -549,6 +556,7 @@ int zyterm_main(int argc, char **argv) {
     const char   *log_path          = NULL;
     const char   *profile_save_name = NULL;
     const char   *attach_name       = NULL;
+    const char   *script_path       = NULL;
     bool          attach_take = false, headless = false;
     int           dump_secs = -1;
     const char   *send_path = NULL, *receive_path = NULL;
@@ -721,6 +729,12 @@ int zyterm_main(int argc, char **argv) {
             c.net.session_name = strdup(optarg);
             break;
         case OPT_ATTACH: attach_name = optarg; break;
+        case OPT_SCRIPT: script_path = optarg; break;
+        case OPT_SCRIPT_CHECK: {
+            int rc = script_check(optarg);
+            cleanup_ctx(&c);
+            return rc;
+        }
         case OPT_TAKE: attach_take = true; break;
         case OPT_HEADLESS: headless = true; break;
         case OPT_SESSIONS: {
@@ -816,6 +830,9 @@ int zyterm_main(int argc, char **argv) {
     if (send_path && receive_path) zt_die("zyterm: use either --send or --receive");
     bool transfer = send_path || receive_path;
     if (transfer && dump_secs >= 0) zt_die("zyterm: --dump can't be combined with a transfer");
+    if (transfer && script_path)
+        zt_die(
+            "zyterm: --script can't be combined with a transfer; use sendfile in the script");
 
     /* --profile-save NAME: snapshot all CLI-supplied settings and exit
      * before touching the serial device. <DEVICE> is optional here —
@@ -898,6 +915,10 @@ int zyterm_main(int argc, char **argv) {
         if (fstat(c.log.fd, &st) == 0) c.log.bytes = (uint64_t)st.st_size;
     }
 
+    /* Before the port is opened: a mistake in the script must not reset a board. */
+    if (script_path && script_start(&c, script_path) != 0)
+        zt_die("zyterm: the script was not started");
+
     install_signals();
     c.serial.is_socket = transport_is_url(c.serial.device);
     c.serial.telnet    = c.serial.is_socket && strncmp(c.serial.device, "telnet://", 9) == 0;
@@ -979,6 +1000,7 @@ int zyterm_main(int argc, char **argv) {
                 if (c.serial.fd >= 0) close(c.serial.fd);
                 if (c.log.fd >= 0) close(c.log.fd);
                 close(c.net.session_fd); /* the session still listens on its copy */
+                script_stop(&c, NULL);
                 cleanup_ctx(&c);
                 return rc;
             }
@@ -1049,6 +1071,7 @@ int zyterm_main(int argc, char **argv) {
     }
 
     /* ── stop subsystems ── */
+    script_stop(&c, NULL);
     rx_thread_stop(&c);
     http_stop(&c);
     metrics_stop(&c);

@@ -281,6 +281,8 @@ void draw_hud(zt_ctx *c) {
         hud_add(v, &n, P_MODE, true, ZT_ROLE_ACCENT, "SCROLL %d%%",
                 max > 0 && c->tui.sb_offset < max ? c->tui.sb_offset * 100 / max : 100);
     }
+    if (c->ext.script_at[0])
+        hud_add(v, &n, P_MODE, true, ZT_ROLE_ACCENT, "SCRIPT %s", c->ext.script_at);
     if (c->log.hex_mode) hud_add(v, &n, P_MODE, true, ZT_ROLE_MUTED, "HEX");
     if (c->proto.local_echo) hud_add(v, &n, P_MODE, true, ZT_ROLE_MUTED, "ECHO");
     if (c->proto.show_ts) hud_add(v, &n, P_MODE, true, ZT_ROLE_MUTED, "TIME");

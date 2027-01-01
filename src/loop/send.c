@@ -188,4 +188,5 @@ void loop_wire_sinks(zt_ctx *c) {
     c->core.tx_trickle   = trickle_send;
     c->core.line_hook    = hooks_on_line;
     c->core.input_notify = http_notify_input;
+    c->core.send_file    = xfer_send_file;
 }

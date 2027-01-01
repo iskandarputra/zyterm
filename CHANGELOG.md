@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--dtr`, `--rts` and `Ctrl+A w` set or pulse the DTR and RTS lines. The choice survives a reconnect.
 - `--rs485` turns on the kernel's RS-485 mode and names any option the driver ignores. Not yet tried
   on real hardware.
+- Scripts: `--script FILE` or `Ctrl+A z` sends, waits for answers and decides. With `--dump` it runs
+  without the interface and returns the script's status, `--script-check` finds mistakes, and
+  `contrib/scripts/` has four examples (ADR-0013).
 - `--attach` opens the whole interface with its history, `--take` moves it from another window,
   `--sessions` lists what runs, `--headless` starts a session without a window, `Ctrl+A d` detaches.
 - Full-screen mode (`Ctrl+A v`, `--fullscreen`) for `vi`, `top` and menus on the board. `Ctrl+A V`

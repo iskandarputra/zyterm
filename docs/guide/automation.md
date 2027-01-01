@@ -212,7 +212,27 @@ An ACTION is dispatched one of two ways (`fire_hook`, `src/ext/hooks.c:138`):
    zyterm does **not** wait on the child — it is reaped opportunistically by the main
    loop's `hooks_reap` (`src/ext/hooks.c:255`). Up to 32 outstanding children are tracked.
 
-### Sessions that outlive the window
+### Scripts
+
+For anything with more than one step, write a script:
+
+```
+send "\r"
+expect /login: / timeout 90s
+send "root\r"
+expect "# "
+log "logged in"
+```
+
+```sh
+zyterm --script login.zs /dev/ttyUSB0                      # then go on by hand
+zyterm --dump 300 --script test-run.zs /dev/ttyUSB0; echo $?   # for CI
+```
+
+`Ctrl+A z` starts or stops one in a running zyterm. All commands are in
+[SCRIPTING.md](../reference/SCRIPTING.md), examples in [`contrib/scripts/`](../../contrib/scripts/).
+
+## Sessions that outlive the window
 
 ```sh
 zyterm --detach bench -l bench.log /dev/ttyUSB0   # start, and open it here

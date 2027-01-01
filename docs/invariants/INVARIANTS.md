@@ -180,6 +180,12 @@ deadline or is non-blocking, and never depends on a remote peer or child coopera
   The one exception is stopping `sz`/`rz`: at most 3 s, then `SIGKILL`.
   - `where`: `xfer_wait` in `src/loop/xfer.c`, `io_wait` in `src/proto/xmodem.c`.
 
+- **A script never blocks, and never turns device text into a command.** `script_tick()` runs at most
+  1000 steps, and a step that waits returns. `run` takes its command literally and hands variables to
+  the shell in the environment; nothing may insert them into the command.
+  - `where`: `src/ext/script.c`; `test_waiting` and `test_untrusted` in `tests/unit/test_script.c`,
+    `tests/fuzz/fuzz_script.c`. See [ADR-0013](../decisions/0013-own-script-language.md).
+
 - **A background session outlives its terminal** ([ADR-0012](../decisions/0012-background-sessions.md)).
   Poll keys through `zt_keys_fd()`, never `STDIN_FILENO` directly, and report a lost terminal to
   `keys_gone()`, never by setting `zt_g_quit`. The fork happens before any thread or child process

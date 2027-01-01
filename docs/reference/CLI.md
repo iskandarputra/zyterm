@@ -122,6 +122,8 @@ See [design/FRAMING_AND_CRC](../design/FRAMING_AND_CRC.md) for the decoder inter
 | `--sessions` | — | — | List the running sessions: name, process, device state, whether a window is open, port. |
 | `--filter` | `<cmd>` | — | Pipe RX through `sh -c <cmd>` before display, e.g. `--filter 'grep -v noise'` (`src/main.c:578`, `:749`). |
 | `--diff` | `<a> <b>` | — | Diff two capture files and exit; consumes the next positional arg as `<b>` (`src/main.c:619`). See [modes](#exit--non-interactive-modes). |
+| `--script` | `<file>` | — | Run a script: send, wait for answers, decide ([SCRIPTING.md](SCRIPTING.md)). With `--dump` it runs without the interface, and zyterm returns its status. Not with `--send` / `--receive`; use `sendfile` in the script. |
+| `--script-check` | `<file>` | — | List mistakes in a script and exit with 0 or 1. Needs no device. |
 
 > The detach socket lives under `$XDG_RUNTIME_DIR` (falling back to `/tmp` only when that is unset),
 > is created `0600`, and rejects attachers whose uid isn't yours via `SO_PEERCRED`
@@ -212,6 +214,8 @@ Several flags bypass the interactive TUI entirely and return without ever enteri
 | `--dump <sec>` | Headless capture for N seconds (`run_dump`), then exit. | Yes |
 | `--replay <file>` | Replay the capture through the UI, then exit (`run_replay`). | No |
 | `--diff <a> <b>` | Diff two captures and return `diff_run`'s code. | No |
+| `--script-check <file>` | Check a script and exit. | No |
+| `--dump <sec> --script <file>` | Run a script, exit with its status. | Yes |
 | `--profile-save <name>` | Snapshot settings to the profile and exit. | No |
 | `--attach <name>` | Open a session, return when you leave it or it ends. | No |
 | `--sessions` | List running sessions and exit. | No |

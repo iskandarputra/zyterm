@@ -15,43 +15,27 @@ persistent history — and added four net-new ones: **interactive replay control
 device-keyed profiles**. Fix/hardening work from that pass is in
 [HARDENING_2026-07.md](./HARDENING_2026-07.md).
 
-_Last updated: 2026-07-03._
+_Last updated: 2027-01-01._
 
 ---
 
 ## Near-term: finish what's already half-built
 
-### Expect/automation script engine
-- **Impact: high · Effort: medium**
-
-zyterm already fires per-line and per-event hooks (`--on-match /RE/=CMD`, `--on-connect`,
-`--on-disconnect`) and a `send:` action injects bytes onto the wire (`src/ext/hooks.c`). The
-missing piece is *state*: a stateful trigger→response engine that walks a small script
-("wait for `login:`, send user, wait for `Password:`, send pass, on `# ` run a command"), with
-timeouts and branches. This is the natural home for finishing the **capture-group TODO**: today
-`hooks_on_line` calls `regexec(&h->regex, buf, 0, NULL, 0)` with zero capture slots and the
-hook env sets `ZYTERM_MATCH` to the *full* line (`src/ext/hooks.c:115`, `:241`, commented
-"full match; group 1 left for v2"). The expect engine should compile regexes with capture
-groups and expose `\1..\N` to both `send:` substitution and the shell-action env.
-
-Builds on: hooks (`src/ext/hooks.c`), `direct_send` (`src/loop/send.c:109`).
-
 ### Capture-group field extraction → CSV / JSONL
-- **Impact: medium · Effort: low** (once capture groups exist)
+- **Impact: medium · Effort: low**
 
-Once `--on-match` captures groups, add a sink that writes extracted fields to a structured file
+`--on-match` still reports the whole line, without groups; scripts have them (`src/ext/script.c`).
+Add them to hooks, and a sink that writes extracted fields to a structured file
 — e.g. `--extract '/temp=([0-9.]+) hum=([0-9.]+)/=sensors.csv'` appends a timestamped row per
 match, or `.jsonl` for one object per line. This reuses the existing NDJSON log writer
 (`log_json`) and the regex machinery; it turns zyterm into a lightweight serial→tabular logger
-without a separate `awk` pipeline. Strictly downstream of the expect engine's capture-group
-work above.
+without a separate `awk` pipeline.
 
 ### Bootloader auto-reset recipes
 - **Impact: medium · Effort: low**
 
-DTR and RTS can be set and pulsed (`--dtr`, `--rts`, `Ctrl+A w`, `src/serial/lines.c`). What is
-missing are named recipes for the boot-mode dance: **ESP32** (RTS=EN, DTR=GPIO0), **Arduino** (DTR
-pulse) and **NXP**-style entry. They belong in a script rather than in C.
+`contrib/scripts/esp32-reset.zs` restarts an ESP32. Still missing, and to be tried on real boards:
+entering its bootloader, **Arduino** (DTR pulse) and **NXP**.
 
 ### `--send-file` with line/chunk pacing
 - **Impact: medium · Effort: low**

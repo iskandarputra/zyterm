@@ -154,7 +154,9 @@ void run_reconnect_loop(zt_ctx *c) {
         struct timespec t;
         now(&t);
         int left = ZT_RECONNECT_MS - (int)(ts_diff_sec(&t, &last_try) * 1000.0);
-        int pr   = poll(p, np, left > 0 ? left : 0);
+        int due  = script_due_ms(c);
+        if (due >= 0 && due < left) left = due;
+        int pr = poll(p, np, left > 0 ? left : 0);
         if (pr > 0) pump_stdin(c, p[0].revents);
         if (zt_g_quit) break;
         services_tick(c);

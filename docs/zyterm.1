@@ -55,6 +55,14 @@ both when a port is opened, so a board may see a short pulse first. RTS cannot b
 set while \fB\-\-flow r\fR or \fB\-\-rs485\fR controls it. \fBCtrl+A w\fR changes
 both while running.
 .TP
+.BI \-\-script " file"
+Run a script: send text, wait for answers and decide. With \fB\-\-dump\fR
+it runs without the interface and zyterm exits with its status. The commands
+are described in \fIdocs/reference/SCRIPTING.md\fR.
+.TP
+.BI \-\-script\-check " file"
+List mistakes in a script and exit.
+.TP
 .BI \-\-detach " name"
 Run in the background and open the session in this window. It survives the
 window; \fBCtrl+A d\fR leaves it, \fBCtrl+A q\fR ends it. With

@@ -43,6 +43,7 @@ Each record follows a fixed shape:
 | [0010](0010-theme-roles-no-autodetect.md) | Colours are roles; the theme is chosen, not detected | accepted | `dark`, `light` and `mono`, set by flag, profile or menu; `NO_COLOR` selects mono. |
 | [0011](0011-full-screen-mode.md) | Full-screen mode lends the terminal to the device | accepted | `Ctrl+A v`: zyterm stops drawing, an allow-list filter stays; no built-in terminal emulator. |
 | [0012](0012-background-sessions.md) | A session is a background process that borrows the terminal | accepted | `--detach` forks; `--attach` passes the terminal over the private socket and gets the whole interface. |
+| [0013](0013-own-script-language.md) | A small script language of our own | accepted | `--script`, `src/ext/script.c`; not Lua. |
 
 ## Related
 
