@@ -159,6 +159,15 @@ static void usage(const char *a0) {
     help_cont(fp, tty, "play back with: asciinema play <file>");
     fputc('\n', fp);
 
+    /* File transfer */
+    fprintf(fp, "%sFILE TRANSFER%s\n", HEAD, RST);
+    help_row(fp, tty, NULL, "--send", "<file>", "send one file, then exit (status 0 or 1)");
+    help_row(fp, tty, NULL, "--receive", "<path>", "receive into a directory, then exit");
+    help_cont(fp, tty, "for xmodem: the name of the new file");
+    help_row(fp, tty, NULL, "--protocol", "<name>", "ymodem (default), xmodem or zmodem");
+    help_cont(fp, tty, "zmodem needs lrzsz. Keys: Ctrl+A u send, Ctrl+A U receive");
+    fputc('\n', fp);
+
     /* Framing & CRC */
     fprintf(fp, "%sFRAMING & CRC%s\n", HEAD, RST);
     help_row(fp, tty, NULL, "--frame", "<mode>", "incoming frame decoder (default raw)");
@@ -419,6 +428,9 @@ int zyterm_main(int argc, char **argv) {
         OPT_DTR,
         OPT_RTS,
         OPT_RS485,
+        OPT_SEND,
+        OPT_RECEIVE,
+        OPT_PROTOCOL,
         OPT_RECONNECT,
         OPT_NO_RECONNECT,
         OPT_WATCH,
@@ -474,6 +486,9 @@ int zyterm_main(int argc, char **argv) {
         {"dtr", required_argument, NULL, OPT_DTR},
         {"rts", required_argument, NULL, OPT_RTS},
         {"rs485", optional_argument, NULL, OPT_RS485},
+        {"send", required_argument, NULL, OPT_SEND},
+        {"receive", required_argument, NULL, OPT_RECEIVE},
+        {"protocol", required_argument, NULL, OPT_PROTOCOL},
         {"reconnect", no_argument, NULL, OPT_RECONNECT},
         {"no-reconnect", no_argument, NULL, OPT_NO_RECONNECT},
         {"watch", required_argument, NULL, OPT_WATCH},
@@ -518,10 +533,12 @@ int zyterm_main(int argc, char **argv) {
         {0, 0, 0, 0},
     };
 
-    const char *log_path          = NULL;
-    const char *profile_save_name = NULL;
-    int         dump_secs         = -1;
-    int         opt;
+    const char   *log_path          = NULL;
+    const char   *profile_save_name = NULL;
+    int           dump_secs         = -1;
+    const char   *send_path = NULL, *receive_path = NULL;
+    zt_xfer_proto xfer_proto = ZT_XFER_YMODEM;
+    int           opt;
     while ((opt = getopt_long(argc, argv, "b:l:xehV", lo, NULL)) != -1) {
         switch (opt) {
         case 'b': c.serial.baud = parse_baud(optarg); break;
@@ -571,6 +588,18 @@ int zyterm_main(int argc, char **argv) {
             if (bad) zt_die("zyterm: --rs485: can't use \"%s\"", bad);
             break;
         }
+        case OPT_SEND: send_path = optarg; break;
+        case OPT_RECEIVE: receive_path = optarg; break;
+        case OPT_PROTOCOL:
+            if (!strcmp(optarg, "ymodem"))
+                xfer_proto = ZT_XFER_YMODEM;
+            else if (!strcmp(optarg, "xmodem"))
+                xfer_proto = ZT_XFER_XMODEM;
+            else if (!strcmp(optarg, "zmodem"))
+                xfer_proto = ZT_XFER_ZMODEM;
+            else
+                zt_die("zyterm: --protocol must be ymodem, xmodem or zmodem");
+            break;
         case OPT_RECONNECT: c.core.reconnect = true; break;
         case OPT_NO_RECONNECT: c.core.reconnect = false; break;
         case OPT_WATCH: {
@@ -758,6 +787,10 @@ int zyterm_main(int argc, char **argv) {
         }
     }
 
+    if (send_path && receive_path) zt_die("zyterm: use either --send or --receive");
+    bool transfer = send_path || receive_path;
+    if (transfer && dump_secs >= 0) zt_die("zyterm: --dump can't be combined with a transfer");
+
     /* --profile-save NAME: snapshot all CLI-supplied settings and exit
      * before touching the serial device. <DEVICE> is optional here —
      * if given it's saved as part of the profile. */
@@ -866,7 +899,8 @@ int zyterm_main(int argc, char **argv) {
         int open_err = errno;
         /* Only the interactive UI can wait for a device; a headless --dump
          * capture with no device should fail fast. */
-        if (c.core.reconnect && dump_secs < 0 && serial_open_err_transient(open_err)) {
+        if (c.core.reconnect && dump_secs < 0 && !transfer &&
+            serial_open_err_transient(open_err)) {
             c.tui.disconnected    = true;
             c.tui.never_connected = true;
         } else {
@@ -890,14 +924,14 @@ int zyterm_main(int argc, char **argv) {
     }
 
     /* ── start subsystems that were configured via CLI flags ── */
-    if (dump_secs >= 0) {
+    if (dump_secs >= 0 || transfer) {
         /* --dump runs its own capture loop that serves none of these. Opening
          * the sockets anyway left clients hanging on them, and a reader thread
          * would compete with the capture for bytes on the same device. */
         if (c.net.http_port > 0 || c.net.metrics_path || c.ext.filter_cmd ||
             c.net.session_name || c.serial.spsc_enabled)
-            zt_warn("zyterm: --dump ignores --http, --metrics, --filter, --detach "
-                    "and --threaded");
+            zt_warn("zyterm: --dump, --send and --receive ignore --http, --metrics, --filter, "
+                    "--detach and --threaded");
         c.serial.spsc_enabled = false;
     } else {
         /* A service the user asked for that can't start must not fail silently. */
@@ -928,7 +962,12 @@ int zyterm_main(int argc, char **argv) {
             zt_die("zyterm: --rec %s: %s", c.log.rec_path, strerror(errno));
     }
 
-    int rc = (dump_secs >= 0) ? run_dump(&c, dump_secs) : run_interactive(&c);
+    int rc;
+    if (transfer)
+        rc = run_transfer(&c, xfer_proto, send_path != NULL,
+                          send_path ? send_path : receive_path);
+    else
+        rc = dump_secs >= 0 ? run_dump(&c, dump_secs) : run_interactive(&c);
 
     /* ── Restore terminal FIRST — before any cleanup that could crash.
      * The atexit(restore_terminal) registered inside run_interactive /

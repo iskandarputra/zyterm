@@ -173,7 +173,6 @@ If you're hitting a dead end, it may be one of these rather than a misconfigurat
 | `Ctrl+A .` fuzzy finder                     | **works** as of the 2026-06 fix ([ZT-008](../tracking/KNOWN_ISSUES.md)) |
 | `rfc2217://` URLs                           | not implemented; use ser2net raw + `tcp://` ([ADR-0005](../decisions/0005-rfc2217-deferred.md)) |
 | Multi-pane / split view                     | stubbed; not wired or keybound                              |
-| XMODEM/YMODEM/ZMODEM from the TUI           | engines exist but have no interactive trigger — embedding-API only (see [Recipes](recipes.md#file-transfer-xmodem--ymodem--zmodem)) |
 | A saved command history after restart       | history and bookmarks are **in-memory only**, lost on exit ([ADR-0006](../decisions/0006-in-memory-history-and-bookmarks.md), [FAQ](../reference/FAQ.md)) |
 
 These are tracked honestly in [`tracking/KNOWN_ISSUES.md`](../tracking/KNOWN_ISSUES.md)

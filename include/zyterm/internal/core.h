@@ -82,6 +82,9 @@ void now(struct timespec *t);
  *  compare. Not thread-safe — main-loop only. */
 const char *zt_cached_hhmmss(time_t sec);
 
+/** rename(2) that fails with EEXIST instead of replacing @p to. */
+int zt_rename_noreplace(const char *from, const char *to);
+
 /* signal & terminal management */
 void sig_winch(int s);
 void install_signals(void);

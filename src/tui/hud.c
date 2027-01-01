@@ -340,6 +340,10 @@ void draw_input(zt_ctx *c) {
         draw_rename_bar(c);
         return;
     }
+    if (c->xfer.ask == 1) {
+        draw_xfer_bar(c);
+        return;
+    }
     char head[32];
     int  hn = snprintf(head, sizeof head, "\033[%d;1H\033[2K", c->tui.rows);
     if (hn > 0) ob_write(head, (size_t)hn);

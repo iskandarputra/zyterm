@@ -258,6 +258,8 @@ void draw_cmd_popup(zt_ctx *c) {
         {.key = "n", .label = "rename"},
         {.label = "More", .heading = true},
         {.key = "f", .label = "flow control"},
+        {.key = "u", .label = "send a file"},
+        {.key = "U", .label = "receive a file"},
         {.key = "a", .label = "send ctrl+a"},
         {.key = "o", .label = "settings"},
         {.key = "?", .label = "all keys"},
@@ -383,6 +385,49 @@ void draw_lines_dialog(zt_ctx *c) {
     ob_flush();
 }
 
+void draw_xfer_dialog(zt_ctx *c) {
+    static const zt_row rows[] = {
+        {.key = "y", .label = "YMODEM", .value = "keeps name and size; the usual choice"},
+        {.key = "x", .label = "XMODEM", .value = "older, no name or size"},
+        {.key = "z", .label = "ZMODEM", .value = "uses the lrzsz package"},
+    };
+    char        title[96];
+    const char *base = strrchr(c->xfer.path, '/'); /* of a long path, the end matters */
+    base             = c->xfer.sending && base ? base + 1 : c->xfer.path;
+    snprintf(title, sizeof title, "%s %.60s", c->xfer.sending ? "send" : "receive into", base);
+    clip_text(title, 60);
+    c->tui.dialog_page = 0;
+    draw_dialog(c, title, ROWS(rows), 1, 46, "start the other side first   esc cancel");
+    ob_flush();
+}
+
+void draw_xfer_progress(zt_ctx *c, double elapsed) {
+    char   bar[100] = "", amount[96], done[32], total[32], rate[32];
+    bool   started  = c->xfer.done > 0;
+    double bps      = elapsed > 0.2 ? (double)c->xfer.done / elapsed : 0;
+    fmt_bytes(c->xfer.done, done, sizeof done);
+    fmt_bytes(c->xfer.total, total, sizeof total);
+    if (c->xfer.total > 0) {
+        int pct = (int)(c->xfer.done * 100 / c->xfer.total);
+        if (pct > 100) pct = 100;
+        for (int i = 0; i < 20; i++)
+            strcat(bar, i < pct / 5 ? "\xe2\x94\x81" : "\xe2\x94\x80"); /* ━ ─ */
+        snprintf(amount, sizeof amount, "%s of %s, %d%%", done, total, pct);
+    } else
+        snprintf(amount, sizeof amount, "%s", done);
+    fmt_bytes((uint64_t)bps, total, sizeof total);
+    snprintf(rate, sizeof rate, "%.24s/s", total);
+    zt_row rows[4];
+    int    n = 0;
+    rows[n++] =
+        (zt_row){.label = "file", .value = c->xfer.name[0] ? c->xfer.name : "not known yet"};
+    rows[n++] = (zt_row){.label = "done", .value = started ? amount : "waiting for the device"};
+    if (bar[0]) rows[n++] = (zt_row){.label = "", .value = bar};
+    rows[n++]          = (zt_row){.label = "speed", .value = started ? rate : "-"};
+    c->tui.dialog_page = 0;
+    draw_dialog(c, c->xfer.sending ? "sending" : "receiving", rows, n, 1, 46, "esc cancel");
+}
+
 /* Every key (Ctrl+A ? or k). */
 void draw_keybind_popup(zt_ctx *c) {
     static const zt_row rows[] = {
@@ -410,6 +455,8 @@ void draw_keybind_popup(zt_ctx *c) {
         {.key = "r", .label = "reconnect"},
         {.key = "b", .label = "send break"},
         {.key = "w", .label = "DTR and RTS"},
+        {.key = "u", .label = "send file"},
+        {.key = "U", .label = "receive file"},
         {.key = "a", .label = "send ctrl+a"},
         {.key = "A", .label = "find baud rate"},
         {.key = "f", .label = "flow control"},

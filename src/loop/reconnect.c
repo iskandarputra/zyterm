@@ -113,6 +113,7 @@ void run_reconnect_loop(zt_ctx *c) {
     /* Dismiss command mode + scrollbar drag; we will own the popup state. */
     c->tui.command_mode = false;
     c->tui.lines_mode   = false;
+    c->xfer.ask         = 0;
     c->tui.sb_dragging  = false;
     c->tui.disconnected = true;
     apply_layout(c);

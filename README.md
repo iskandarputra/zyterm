@@ -49,7 +49,7 @@ is the `main` branch; the [changelog](CHANGELOG.md) says what is not released ye
 | In your distro's repositories                   |      ✓       |      ✓       |      ✓       |      ✓       |      —       |
 | Packaged for macOS (Homebrew)                   |      ✓       |      ✓       |      ✓       |      ✓       |      —       |
 | Scripting, to automate a session                |      ✓       |      ·       |      ·       |      ✓       |      ·       |
-| Sending and receiving files                     |      ·       |      ·       |      ·       |      ✓       |      —       |
+| Sending and receiving files                     |      ·       |      ·       |      ·       |      ✓       |      ✓       |
 | Setting DTR and RTS by hand                     |      ·       |      ✓       |      —       |      ✓       |      ✓       |
 | RS-485 mode                                     |      ✓       |      —       |      —       |      ✓       |      ✓       |
 | Session survives closing the terminal           |      —       |      —       |      ✓       |      —       |      —       |
@@ -83,7 +83,7 @@ Notes on the close calls:
 - **Scripting** — `minicom` ships `runscript`, `tio` embeds Lua. `picocom` has `--initstring` and
   external commands, `screen` has `-X stuff`, zyterm has event hooks and `--filter`.
 - **File transfer** — `tio` has XMODEM and YMODEM built in; `minicom`, `picocom` and `screen` call
-  tools such as `lrzsz`. Nothing in zyterm starts a transfer yet (ZT-078).
+  tools such as `lrzsz`. zyterm has both built in too, and runs `lrzsz` for ZMODEM.
 - **Network** — `minicom` opens raw `tcp:` (undocumented), `screen` opens telnet, zyterm does both.
   `tio --socket` listens instead of connecting out.
 - **Partial cells** — `screen` stamps its log only after inactivity; `picocom` maps characters to

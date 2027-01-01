@@ -52,6 +52,9 @@ int  search_scrollback(zt_ctx *c, int dir);
 /** Does @p line contain @p query? Case counts only if the query has a capital. */
 bool search_match(const char *line, const char *query);
 void draw_lines_dialog(zt_ctx *c);
+void draw_xfer_bar(zt_ctx *c);    /**< "send ›": the path prompt.              */
+void draw_xfer_dialog(zt_ctx *c); /**< Which protocol?                         */
+void draw_xfer_progress(zt_ctx *c, double elapsed);
 /* set_flash() moved to core.h (cross-cutting notification primitive). */
 
 /* ── tui/scrollback_view.c ─────────────────────────────────────────────── */
@@ -69,9 +72,6 @@ void selection_extend(zt_ctx *c, int row, int col);
 void selection_finish(zt_ctx *c); /**< Release -> build text + OSC 52 copy. */
 void selection_clear(zt_ctx *c);
 void selection_copy(zt_ctx *c); /**< Re-copy current selection (right-click). */
-
-/* ── tui/pager.c ───────────────────────────────────────────────────────── */
-bool pager_handle(zt_ctx *c, unsigned char k);
 
 /* ── tui/fuzzy.c ───────────────────────────────────────────────────────── */
 void fuzzy_enter(zt_ctx *c);

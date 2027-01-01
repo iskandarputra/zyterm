@@ -211,25 +211,32 @@ isn't confused. Because the runtime already drives `c->serial.fd` through
 
 ## File transfer: XMODEM / YMODEM / ZMODEM
 
-zyterm ships file-transfer engines: a native XMODEM-CRC (128-byte blocks, CRC-16/XMODEM,
-`src/proto/xmodem.c`), a native YMODEM, and ZMODEM via the system `lrzsz` tools (`sz`/`rz`
-are spawned and relayed over the serial fd, `src/proto/xmodem.c:376`).
+Start the other side first, for example `rb` in the board's shell or `loady` in U-Boot. Then press
+`Ctrl+A u`, type the path (`Tab` completes it) and choose the protocol. `Ctrl+A U` receives. A panel
+shows the progress and `Esc` cancels.
 
-> **Honest status:** these transfer engines are exposed through the **embedding API**
-> (`xmodem_send`/`xmodem_receive`/`ymodem_send`/`ymodem_receive`/`zmodem_send`/
-> `zmodem_receive` in `include/zyterm/internal/proto.h`). In the **standalone TUI there is
-> currently no CLI flag or keybinding that triggers them** — they have no interactive
-> entry point in the shipped binary. If you embed zyterm, call these functions directly
-> (the device must already be open; baud/parity/etc. are your responsibility). For
-> ZMODEM, the host needs `lrzsz` installed (`sz`, `rz` on `PATH`).
+| Protocol | Use it when | Name and size kept |
+|---|---|---|
+| YMODEM | The default. U-Boot `loady`, `rb` / `sb`, most bootloaders | yes |
+| XMODEM | The device supports nothing else. U-Boot `loadx` | no: the last block is padded with `0x1A` |
+| ZMODEM | Linux boards with `rz` / `sz`. Needs the `lrzsz` package on this computer too | yes |
 
-When invoking the ZMODEM relay programmatically, `zmodem_receive(c, dir)` temporarily
-`chdir`s into `dir` for the duration of the `rz` run and restores the cwd afterward, and a
-wedged `sz`/`rz` is escalated SIGTERM → SIGKILL so it can't hang the host.
+Without the interface, for scripts and CI:
 
-If you only need a quick interactive byte push from the standalone TUI, use an F-key macro
-or an `--on-match` `send:` action (see [Automation](automation.md)) — that is the
-supported way to inject bytes today.
+```sh
+zyterm --send firmware.bin /dev/ttyUSB0 && echo flashed
+zyterm --receive logs/ /dev/ttyUSB0
+zyterm --receive dump.bin --protocol xmodem /dev/ttyUSB0
+```
+
+Worth knowing:
+
+- The device chooses the names of received files, so zyterm uses only the last part of a path, drops
+  leading dots and control characters, and never replaces a file. A file is called `NAME.part` until
+  it is complete.
+- Transfers need 8 data bits. XON/XOFF flow control is switched off during XMODEM and YMODEM,
+  because it would remove bytes from the file.
+- Lines are not logged during a transfer. The result is.
 
 ---
 

@@ -23,7 +23,7 @@ absent or marked deferred below is not a working feature.
 |------|-------|-------|
 | Framing | ✅ | `raw`, `cobs`, `slip`, `hdlc`, `lenpfx` via `--frame` (`src/proto/framing.c`); cycle live with `Ctrl+A F`. |
 | CRC | ✅ | `none`, `ccitt`, `ibm`, `crc32` via `--crc`; cycle live with `Ctrl+A K`. |
-| File transfer | 🟡 | XMODEM-CRC, YMODEM, ZMODEM (via `lrzsz`) engines in `src/proto/xmodem.c`, interoperable with `lrzsz`. **No flag or key starts them in the shipped binary** (ZT-078). |
+| File transfer | ✅ | `Ctrl+A u` / `U`, `--send`, `--receive` (`src/loop/xfer.c`). XMODEM and YMODEM built in (`src/proto/xmodem.c`), ZMODEM through `lrzsz`. Checked both ways against `lrzsz` on simulated ports, not yet on a board. |
 | Control lines, RS-485 | ✅ | `--dtr`, `--rts`, `Ctrl+A w`; `--rs485` (`src/serial/lines.c`). DTR/RTS checked against the Linux 16550 driver in QEMU, RS-485 against a simulated driver only. |
 | Autobaud | ✅ | `--autobaud` flag and `Ctrl+A A` probe. |
 | Reconnect & discovery | ✅ | On by default ([ADR-0004](../decisions/0004-reconnect-on-by-default.md)); `--no-reconnect`, `--port-glob`, `--match-vid-pid` (`src/serial/port_discover.c`). |
@@ -40,7 +40,6 @@ absent or marked deferred below is not a working feature.
 | Replay | ✅ | `--replay <file>` / `--replay-speed <x>`. |
 | Logging | ✅ | `--log` with `text` / `json` (NDJSON) / `raw` formats + size rotation (`src/log/logio.c`, `log_json.c`). |
 | Scrollback & search | ✅ | Ring buffer + plain-text search that ignores case unless the query has a capital (`search_match`, `src/tui/search.c` — *not* regex) + bookmarks (in-memory) — `src/log/scrollback.c`, `src/ext/bookmarks.c`. |
-| Pager | 🟡 | `src/tui/pager.c` exists and is tested, but no key opens it (ZT-078). |
 | Settings menu | ✅ | `Ctrl+A o` — 4 pages (serial / screen / keyboard / logging). |
 | Clipboard | ✅ | In-app mouse selection, OSC 52, and native xcb clipboard (runtime `dlopen("libxcb.so.1")`) — `src/proto/clipboard.c`. |
 | Device SGR filter | ✅ | Bounded SGR-only filter, **on by default**: device colour renders, OSC/cursor/title still neutralized; `--no-sgr` (or settings `E`) = strict deny-all. `src/proto/sgr_passthrough.c` (`sgr_feed`) → [ADR-0009](../decisions/0009-device-rx-sgr-only-filter.md). |

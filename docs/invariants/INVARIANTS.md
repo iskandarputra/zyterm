@@ -174,6 +174,12 @@ deadline or is non-blocking, and never depends on a remote peer or child coopera
   `services_tick`, which the reconnect loop also calls.
   - `where`: `src/loop/runtime.c`. Closed [ZT-075](../tracking/KNOWN_ISSUES.md).
 
+- **A file transfer waits only in `io_wait`.** The engines read like straight-line code, but each
+  wait goes through `core.io_wait`, which serves the keyboard, the screen and every service, and
+  returns -1 once the operator cancels. Never call `poll`, `sleep` or a blocking `read` in them.
+  The one exception is stopping `sz`/`rz`: at most 3 s, then `SIGKILL`.
+  - `where`: `xfer_wait` in `src/loop/xfer.c`, `io_wait` in `src/proto/xmodem.c`.
+
 - **Work per tick is bounded.** Serial input is limited to `RX_TICK_BYTES` per iteration and filter
   output to 16 reads, so a fast source cannot starve stdin and repaints.
   - `where`: `src/loop/runtime.c`, `filter_drain` in `src/ext/filter.c`.
@@ -267,6 +273,12 @@ accumulator is fixed-size, so **every write into a decoder buffer is bounded** a
   - `where`: `src/proto/framing.c` (`feed_len16` dispatches on header completion when
     `len16_need == 0`); state fields `len16_*` at `src/zt_ctx.h`.
     Closed [ZT-022](../tracking/KNOWN_ISSUES.md).
+
+- **A file name sent by the device is untrusted.** Only the last path part is used, without leading
+  dots and control characters. The file is opened as `NAME.part` with `O_NOFOLLOW`, and renaming it
+  never replaces an existing file.
+  - `where`: `safe_name` and `receive_file` in `src/proto/xmodem.c`; fuzzed by
+    `tests/fuzz/fuzz_ymodem.c`.
 
 - **All per-decoder accumulator state lives in `zt_ctx.proto`, not file-static, so it can be
   reset.** `framing_reset()` must clear `escape`, `cobs_pending`, `len16_lenb/have/need/skip` on

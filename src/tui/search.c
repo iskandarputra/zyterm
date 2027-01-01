@@ -80,6 +80,27 @@ void draw_search_bar(zt_ctx *c) {
     ob_flush();
 }
 
+void draw_xfer_bar(zt_ctx *c) {
+    char head[48];
+    snprintf(head, sizeof head, "\033[%d;1H\033[2K ", c->tui.rows);
+    ob_cstr(head);
+    ob_cstr(th(c, ZT_ROLE_ACCENT));
+    ob_cstr(c->xfer.sending ? "send file \xe2\x80\xba\033[0m "
+                            : "receive into \xe2\x80\xba\033[0m ");
+    if (c->tui.rename_len == 0) {
+        ob_cstr(th(c, ZT_ROLE_MUTED));
+        ob_cstr(c->xfer.sending ? "path   tab complete   esc cancel"
+                                : "directory, or a new file name for XMODEM   enter = here");
+        ob_cstr("\033[0m");
+    } else { /* a long path: its end is what is being typed */
+        int room = c->tui.cols - 18, n = (int)c->tui.rename_len;
+        if (room < 8) room = 8;
+        ob_cstr(c->tui.rename_buf + (n > room ? n - room : 0));
+    }
+    ob_cstr("\033[?25h");
+    ob_flush();
+}
+
 /* Bottom-line prompt for renaming the active log. Shows the current filename
  * as a dim placeholder until the user begins typing. Esc cancels, Enter
  * applies the rename via rename(2). */
