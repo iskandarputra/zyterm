@@ -14,7 +14,7 @@
  *   flow         = none
  *   frame        = raw|cobs|slip|hdlc|lenpfx
  *   crc          = none|ccitt|ibm|crc32
- *   log_format   = text|json|raw
+ *   log_format   = text|json|raw|candump (only with --can)
  *   reconnect    = true|false
  *   osc52        = true|false
  *   map_out      = none|cr|lf|crlf|cr_crlf|lf_crlf
@@ -34,6 +34,7 @@
 #include "zyterm/internal/ext.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,6 +85,23 @@ static char *trim(char *s) {
     return s;
 }
 
+/* Names as written in the file, by enum value. NULL for values no file has. */
+static const char *const kFrame[ZT_FRAME__COUNT]  = {"raw", "cobs", "slip", "hdlc", "lenpfx"};
+static const char *const kCrc[ZT_CRC__COUNT]      = {"none", "ccitt", "ibm", "crc32"};
+static const char *const kLog[ZT_LOG_CANDUMP + 1] = {
+    [ZT_LOG_TEXT]    = "text",
+    [ZT_LOG_JSON]    = "json",
+    [ZT_LOG_RAW]     = "raw",
+    [ZT_LOG_CANDUMP] = "candump",
+};
+
+/* The index of @p v, or 0 (the default) for a word that is not in the table. */
+static int name_index(const char *const *names, int n, const char *v) {
+    for (int i = 0; i < n; i++)
+        if (names[i] && !strcmp(names[i], v)) return i;
+    return 0;
+}
+
 int profile_load(zt_ctx *c, const char *name) {
     if (!c || !name) return -1;
     char path[PATH_MAX];
@@ -126,32 +144,11 @@ int profile_load(zt_ctx *c, const char *name) {
         else if (!strcmp(k, "osc52"))
             c->proto.osc52_enabled = !strcmp(v, "true");
         else if (!strcmp(k, "frame")) {
-            if (!strcmp(v, "cobs"))
-                c->proto.mode = ZT_FRAME_COBS;
-            else if (!strcmp(v, "slip"))
-                c->proto.mode = ZT_FRAME_SLIP;
-            else if (!strcmp(v, "hdlc"))
-                c->proto.mode = ZT_FRAME_HDLC;
-            else if (!strcmp(v, "lenpfx"))
-                c->proto.mode = ZT_FRAME_LENPFX;
-            else
-                c->proto.mode = ZT_FRAME_RAW;
+            c->proto.mode = (zt_frame_mode)name_index(kFrame, ZT_FRAME__COUNT, v);
         } else if (!strcmp(k, "crc")) {
-            if (!strcmp(v, "ccitt"))
-                c->proto.crc_mode = ZT_CRC_CCITT;
-            else if (!strcmp(v, "ibm"))
-                c->proto.crc_mode = ZT_CRC_IBM;
-            else if (!strcmp(v, "crc32"))
-                c->proto.crc_mode = ZT_CRC_CRC32;
-            else
-                c->proto.crc_mode = ZT_CRC_NONE;
+            c->proto.crc_mode = (zt_crc_mode)name_index(kCrc, ZT_CRC__COUNT, v);
         } else if (!strcmp(k, "log_format")) {
-            if (!strcmp(v, "json"))
-                c->log.format = ZT_LOG_JSON;
-            else if (!strcmp(v, "raw"))
-                c->log.format = ZT_LOG_RAW;
-            else
-                c->log.format = ZT_LOG_TEXT;
+            c->log.format = (zt_log_format)name_index(kLog, ZT_LOG_CANDUMP + 1, v);
         } else if (!strcmp(k, "map_out")) {
             (void)eol_parse(v, &c->proto.map_out);
         } else if (!strcmp(k, "map_in")) {
@@ -190,8 +187,18 @@ int profile_save(zt_ctx *c, const char *name) {
     char path[PATH_MAX];
     profile_path(name, path, sizeof path);
     mkparent(path);
-    FILE *fp = fopen(path, "w");
-    if (!fp) return -1;
+    /* Into a new file that then takes the name, so a full disk or a crash can't
+     * leave half a profile. A link, as dotfile managers make, keeps pointing to
+     * its file. */
+    char real[PATH_MAX], tmp[PATH_MAX + 8];
+    if (realpath(path, real)) snprintf(path, sizeof path, "%s", real);
+    snprintf(tmp, sizeof tmp, "%s.XXXXXX", path);
+    int   fd = mkstemp(tmp);
+    FILE *fp = fd < 0 ? NULL : fdopen(fd, "w");
+    if (!fp) {
+        if (fd >= 0) close(fd);
+        return -1;
+    }
     fprintf(fp, "# zyterm profile: %s\n", name);
     if (c->serial.device) fprintf(fp, "device = %s\n", c->serial.device);
     fprintf(fp, "baud = %u\n", c->serial.baud);
@@ -204,12 +211,9 @@ int profile_save(zt_ctx *c, const char *name) {
                                   : "none");
     fprintf(fp, "reconnect = %s\n", c->core.reconnect ? "true" : "false");
     fprintf(fp, "osc52 = %s\n", c->proto.osc52_enabled ? "true" : "false");
-    static const char *FM[] = {"raw", "cobs", "slip", "hdlc", "lenpfx"};
-    static const char *CM[] = {"none", "ccitt", "ibm", "crc32"};
-    static const char *LF[] = {"text", "json", "raw"};
-    fprintf(fp, "frame = %s\n", FM[c->proto.mode]);
-    fprintf(fp, "crc = %s\n", CM[c->proto.crc_mode]);
-    fprintf(fp, "log_format = %s\n", LF[c->log.format]);
+    fprintf(fp, "frame = %s\n", kFrame[c->proto.mode]);
+    fprintf(fp, "crc = %s\n", kCrc[c->proto.crc_mode]);
+    fprintf(fp, "log_format = %s\n", kLog[c->log.format]);
     fprintf(fp, "map_out = %s\n", eol_name(c->proto.map_out));
     fprintf(fp, "map_in = %s\n", eol_name(c->proto.map_in));
     fprintf(fp, "theme = %s\n", theme_name(c->tui.theme));
@@ -223,7 +227,12 @@ int profile_save(zt_ctx *c, const char *name) {
         if (c->ext.macros[i]) fprintf(fp, "macro%d = %s\n", i + 1, c->ext.macros[i]);
     /* Buffered writes report a full disk only here. */
     bool bad = ferror(fp) != 0;
-    if (fclose(fp) != 0 || bad) return -1;
+    if (fclose(fp) != 0 || bad || rename(tmp, path) != 0) {
+        int e = errno;
+        unlink(tmp);
+        errno = e;
+        return -1;
+    }
     log_notice(c, "profile saved: %s", name);
     return 0;
 }

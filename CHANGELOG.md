@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Homebrew: `brew install iskandarputra/zyterm/zyterm`, on Linux and on macOS (beta).
+- zyterm locks the port it opens, and says so when another program already has it. Before, both got a part
+  of the data. `--no-lock` opens the port anyway.
+
+### Fixed
+- The screen no longer freezes while zyterm reconnects to a `tcp://` or `telnet://` address (ZT-079).
+- The "link lost" dialog says why a port can't be opened, if it is there.
+- Saving a profile with `--log-format candump` read invalid memory (ZT-094), and a full disk could destroy
+  a saved profile (ZT-095).
 
 ## [1.7.0] — 2027-01-01
 

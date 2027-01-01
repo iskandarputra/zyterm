@@ -19,6 +19,7 @@ _zyterm() {
         '--rs485=-[RS-485 mode]::options:(rts-on-send rts-after-send rx-during-tx delay-before= delay-after=)'
         '--reconnect[reopen on hang-up (default)]'
         '--no-reconnect[exit on hang-up]'
+        '--no-lock[open a port another program has locked]'
         '--port-glob[find the device by pattern on each reconnect]:port-glob:(/dev/ttyUSB\* /dev/ttyACM\* /dev/serial/by-id/\*)'
         '--match-vid-pid[find the device by USB id]:match-vid-pid:(0403\:6001 0403\:6014 067b\:2303 10c4\:ea60 1a86\:7523 2341\:0043)'
         '--map-out[rewrite outgoing line endings]:map-out:(none cr lf crlf cr-crlf lf-crlf)'

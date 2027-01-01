@@ -108,6 +108,10 @@ Turn on the kernel's RS-485 mode. \fIopts\fR is a comma-separated list of
 \fBdelay\-before=\fIms\fR and \fBdelay\-after=\fIms\fR. Needs driver support;
 options the driver ignores are named.
 .TP
+.B \-\-no\-lock
+Open the port even if another program, such as minicom, has locked it.
+Two programs on one port each get a part of the data.
+.TP
 .B \-\-reconnect ", " \-\-no\-reconnect
 Auto-reopen the device on hang-up. Default is on.
 .TP

@@ -33,6 +33,14 @@ not recommended.
 
 ---
 
+## "in use by another program"
+
+Another program has the port open: a second zyterm, a background session (`zyterm --sessions`
+lists them) or minicom. Find it with `fuser -v /dev/ttyUSB0`, and close it.
+
+`--no-lock` opens the port anyway. Each program then gets only a part of what the board sends. That also happens, without this message, when you start minicom while zyterm has
+the port: minicom does not look for zyterm's lock.
+
 ## Garbage / mojibake output
 
 **Symptom:** the device is clearly talking, but you see random bytes, boxes, or

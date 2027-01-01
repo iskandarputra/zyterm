@@ -36,6 +36,7 @@ int autobaud_probe(zt_ctx *c) {
     /* Pause the RX worker so we can swap c->serial.fd without racing
      * its read(). Unpaused on both exit paths below. */
     rx_thread_pause(c);
+    (void)serial_lock(c->serial.fd, false); /* or our own lock refuses the probes */
     unsigned best_rate  = 0;
     double   best_score = 0.0;
     for (size_t i = 0; i < sizeof kRates / sizeof kRates[0]; i++) {
@@ -82,8 +83,10 @@ int autobaud_probe(zt_ctx *c) {
         rx_reset_decoders(c);
         char why[160];
         (void)serial_apply_lines(c, why, sizeof why);
-    } else
+    } else {
+        (void)serial_lock(c->serial.fd, true);
         ok = false;
+    }
     if (!ok) {
         set_flash(c, "autobaud: no readable traffic \xe2\x80\x94 staying at %u",
                   c->serial.baud);

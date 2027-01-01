@@ -12,6 +12,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <getopt.h>
 #include <poll.h>
 #include <signal.h>
@@ -21,6 +22,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -199,19 +201,65 @@ static const char *configure_tty(int fd, unsigned baud, int data_bits, char pari
     return NULL;
 }
 
+static bool s_no_lock;
+
+void        serial_use_lock(bool on) {
+    s_no_lock = !on;
+}
+
+bool serial_lock_file_held(const char *dir, const char *path) {
+    /* "/dev/pts/8" is LCK..pts_8 */
+    const char *dev = strncmp(path, "/dev/", 5) ? path : path + 5;
+    char        file[PATH_MAX], text[16] = {0};
+    int         n = snprintf(file, sizeof file, "%s/LCK..%s", dir, dev);
+    if (n < 0 || (size_t)n >= sizeof file) return false;
+    for (char *p = file + strlen(dir) + 1; *p; p++)
+        if (*p == '/') *p = '_';
+    int fd = open(file, O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (fd < 0) return false;
+    ssize_t got = read(fd, text, sizeof text - 1);
+    close(fd);
+    long pid = got > 0 ? strtol(text, NULL, 10) : 0;
+    /* A crashed program leaves its file behind. */
+    return pid > 0 && pid <= INT_MAX && (kill((pid_t)pid, 0) == 0 || errno == EPERM);
+}
+
+static bool lock_file_held(const char *path) {
+    char real[PATH_MAX];
+    if (s_no_lock) return false;
+    return serial_lock_file_held("/var/lock", path) ||
+           (realpath(path, real) && serial_lock_file_held("/var/lock", real));
+}
+
+int serial_lock(int fd, bool lock) {
+    if (s_no_lock || fd < 0 || flock(fd, lock ? LOCK_EX | LOCK_NB : LOCK_UN) == 0) return 0;
+    if (errno != EWOULDBLOCK) return 0; /* this system can't lock a port: go on without */
+    errno = EBUSY;
+    return -1;
+}
+
 /* Shared open path. Returns the fd, or -1 with errno set and, when @p stage is
  * non-NULL, the failing step. The fd never outlives a failure: zt_die()
  * siglongjmps when embedded, so a caller that died with it open would leak it
  * for the life of the host (ZT-047). */
 static int open_tty(const char *path, unsigned baud, int data_bits, char parity, int stop_bits,
                     int flow, const char **stage) {
+    if (lock_file_held(path)) { /* before open(), which can restart a board */
+        if (stage) *stage = "lock";
+        errno = EBUSY;
+        return -1;
+    }
     int fd = open(path, O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0) {
         if (stage) *stage = "open";
         return -1;
     }
-    const char *failed =
-        isatty(fd) ? configure_tty(fd, baud, data_bits, parity, stop_bits, flow) : "isatty";
+    /* Before the settings: they belong to the port, so changing them would already
+     * disturb the program that has it open. */
+    const char *failed = !isatty(fd) ? "isatty"
+                         : serial_lock(fd, true) < 0
+                             ? "lock"
+                             : configure_tty(fd, baud, data_bits, parity, stop_bits, flow);
     if (failed) {
         int e = errno;
         close(fd);
@@ -237,6 +285,8 @@ int setup_serial(const char *path, unsigned baud, int data_bits, char parity, in
     const char *stage = "open";
     int         fd    = open_tty(path, baud, data_bits, parity, stop_bits, flow, &stage);
     if (fd >= 0) return fd;
+    if (!strcmp(stage, "lock"))
+        zt_die("zyterm: %s is in use by another program (--no-lock opens it anyway)", path);
     if (!strcmp(stage, "open")) zt_die("zyterm: open(%s): %s", path, strerror(errno));
     if (!strcmp(stage, "isatty")) zt_die("zyterm: %s is not a TTY", path);
     if (!strcmp(stage, "custom baud"))
