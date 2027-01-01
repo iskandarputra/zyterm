@@ -50,7 +50,7 @@ were tested by running the Ubuntu packages on simulated ports (2027-01-01).
 | ----------------------------------------------- | :----------: | :----------: | :----------: | :----------: | :----------: |
 | Full-screen programs on the board (`vi`, menus) |      ✓       |      ✓       |      ✓       |      ✓       |      ✓       |
 | In your distro's repositories                   |      ✓       |      ✓       |      ✓       |      ✓       |      —       |
-| Packaged for macOS (Homebrew)                   |      ✓       |      ✓       |      ✓       |      ✓       |      —       |
+| Packaged for macOS (Homebrew)                   |      ✓       |      ✓       |      ✓       |      ✓       |    own tap   |
 | Scripting, to automate a session                |      ✓       |      ·       |      ·       |      ✓       |      ✓       |
 | Sending and receiving files                     |      ·       |      ·       |      ·       |      ✓       |      ✓       |
 | Setting DTR and RTS by hand                     |      ·       |      ✓       |      —       |      ✓       |      ✓       |
@@ -187,6 +187,14 @@ Grab the latest `.deb` (amd64 or arm64) from the [Releases page](https://github.
 ```sh
 sudo dpkg -i zyterm_*.deb
 ```
+
+### Homebrew (macOS beta, Linux)
+
+```sh
+brew install iskandarputra/zyterm/zyterm
+```
+
+Homebrew builds it from source, from zyterm's [own tap](https://github.com/iskandarputra/homebrew-zyterm).
 
 ### Build from source
 
