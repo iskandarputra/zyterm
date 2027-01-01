@@ -170,7 +170,10 @@ static void usage(const char *a0) {
     help_row(fp, tty, NULL, "--send", "<file>", "send one file, then exit (status 0 or 1)");
     help_row(fp, tty, NULL, "--receive", "<path>", "receive into a directory, then exit");
     help_cont(fp, tty, "for xmodem: the name of the new file");
-    help_row(fp, tty, NULL, "--protocol", "<name>", "ymodem (default), xmodem or zmodem");
+    help_row(fp, tty, NULL, "--protocol", "<name>",
+             "ymodem (default), xmodem, zmodem, or text: line by line");
+    help_row(fp, tty, NULL, "--pace", "<line[,char]>",
+             "pause after each line (20ms) and character, for text and pastes");
     help_cont(fp, tty, "zmodem needs lrzsz. Keys: Ctrl+A u send, Ctrl+A U receive");
     fputc('\n', fp);
 
@@ -369,6 +372,7 @@ static void cleanup_ctx(zt_ctx *c) {
     for (int i = 0; i < c->log.bookmark_count; i++)
         free(c->log.bookmark_notes[i]);
     hooks_free(c);
+    free(c->tui.paste);
     free(c->ext.filter_cmd);
     free(c->net.metrics_path);
     free(c->net.session_name);
@@ -412,7 +416,8 @@ int zyterm_main(int argc, char **argv) {
     c.serial.stop_bits     = 1;
     c.serial.flow          = 0;
     serial_use_lock(true);
-    c.core.reconnect      = true; /* auto-reconnect on hang-up by default */
+    c.proto.pace_char_ms  = ZT_FLUSH_DELAY_US / 1000; /* as for a typed line */
+    c.core.reconnect      = true;                     /* auto-reconnect on hang-up by default */
     c.core.replay_speed   = 1.0;
     c.log.line_start      = true;
     c.proto.tx_line_start = true;
@@ -466,6 +471,7 @@ int zyterm_main(int argc, char **argv) {
         OPT_FULLSCREEN,
         OPT_RECEIVE,
         OPT_PROTOCOL,
+        OPT_PACE,
         OPT_RECONNECT,
         OPT_NO_RECONNECT,
         OPT_NO_LOCK,
@@ -536,6 +542,7 @@ int zyterm_main(int argc, char **argv) {
         {"fullscreen", no_argument, NULL, OPT_FULLSCREEN},
         {"receive", required_argument, NULL, OPT_RECEIVE},
         {"protocol", required_argument, NULL, OPT_PROTOCOL},
+        {"pace", required_argument, NULL, OPT_PACE},
         {"reconnect", no_argument, NULL, OPT_RECONNECT},
         {"no-reconnect", no_argument, NULL, OPT_NO_RECONNECT},
         {"no-lock", no_argument, NULL, OPT_NO_LOCK},
@@ -606,6 +613,7 @@ int zyterm_main(int argc, char **argv) {
         {OPT_MAP_OUT, "map_out"},
         {OPT_MAP_IN, "map_in"},
         {OPT_THEME, "theme"},
+        {OPT_PACE, "pace"},
         {OPT_WATCH_BEEP, "watch_beep"},
         {'e', "echo"},
         {'x', "hex"},
@@ -690,8 +698,15 @@ int zyterm_main(int argc, char **argv) {
                 xfer_proto = ZT_XFER_XMODEM;
             else if (!strcmp(optarg, "zmodem"))
                 xfer_proto = ZT_XFER_ZMODEM;
+            else if (!strcmp(optarg, "text"))
+                xfer_proto = ZT_XFER_TEXT;
             else
-                zt_die("zyterm: --protocol must be ymodem, xmodem or zmodem");
+                zt_die("zyterm: --protocol must be ymodem, xmodem, zmodem or text");
+            break;
+        case OPT_PACE:
+            if (!pace_parse(&c, optarg))
+                zt_die("zyterm: --pace is a time per line, or per line and character: "
+                       "20ms or 20ms,2ms");
             break;
         case OPT_RECONNECT: c.core.reconnect = true; break;
         case OPT_NO_RECONNECT: c.core.reconnect = false; break;
@@ -937,6 +952,8 @@ int zyterm_main(int argc, char **argv) {
 
     if (send_path && receive_path) zt_die("zyterm: use either --send or --receive");
     bool transfer = send_path || receive_path;
+    if (receive_path && xfer_proto == ZT_XFER_TEXT)
+        zt_die("zyterm: --protocol text only sends; use --dump to receive");
     if (c.proto.can && (transfer || c.proto.mode != ZT_FRAME_RAW || c.serial.baud == 0))
         zt_die("zyterm: --can can't be combined with a transfer, --frame or --autobaud");
     if (c.proto.itm.on &&
@@ -1230,6 +1247,7 @@ int zyterm_main(int argc, char **argv) {
         free(c.ext.macros[i]);
     for (int i = 0; i < c.log.bookmark_count; i++)
         free(c.log.bookmark_notes[i]);
+    free(c.tui.paste);
     free(c.ext.filter_cmd);
     free(c.net.metrics_path);
     free(c.net.session_name);

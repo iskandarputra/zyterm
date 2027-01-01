@@ -566,12 +566,12 @@ static void parse_command(script *s, cursor *c, source *in, bool nested) {
     } else if (!strcmp(w, "sendfile")) {
         step *x = add_step(s, S_SENDFILE, c);
         if (!parse_text(s, c, &x->a, true)) return;
-        static const char *const protos[] = {"ymodem", "xmodem", "zmodem"};
+        static const char *const protos[] = {"ymodem", "xmodem", "zmodem", "text"};
         char                     v[16]    = "ymodem";
         if (!at_end(c)) word(c, v, sizeof v);
-        while (x->arg < 3 && strcmp(v, protos[x->arg]))
+        while (x->arg < 4 && strcmp(v, protos[x->arg]))
             x->arg++;
-        if (x->arg == 3) bad(s, c->file, c->line, "expected ymodem, xmodem or zmodem");
+        if (x->arg == 4) bad(s, c->file, c->line, "expected ymodem, xmodem, zmodem or text");
     } else if (!strcmp(w, "log"))
         parse_text(s, c, &add_step(s, S_LOG, c)->a, true);
     else if (!strcmp(w, "print"))

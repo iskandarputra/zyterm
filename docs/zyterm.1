@@ -98,8 +98,13 @@ Transfer files, then exit with status 0 or 1. \fIpath\fR is a directory, or the
 new file's name with XMODEM. Existing files are never replaced. While running
 interactively, use \fBCtrl+A u\fR and \fBCtrl+A U\fR.
 .TP
-.BR \-\-protocol " " { ymodem | xmodem | zmodem }
-Protocol for \fB\-\-send\fR and \fB\-\-receive\fR (default ymodem). ZMODEM needs
+.BR \-\-pace " " \fIline\fR[,\fIchar\fR]
+Pause after each line, and after each character, when sending text or pasting
+several lines, such as \fB20ms\fR or \fB20ms,2ms\fR.
+.TP
+.BR \-\-protocol " " { ymodem | xmodem | zmodem | text }
+Protocol for \fB\-\-send\fR and \fB\-\-receive\fR (default ymodem).
+\fBtext\fR only sends: line by line, as if typed. ZMODEM needs
 .BR sz (1)
 and
 .BR rz (1)

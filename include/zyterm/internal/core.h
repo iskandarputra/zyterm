@@ -85,6 +85,8 @@ const char *zt_cached_hhmmss(time_t sec);
 
 /** Mouse reports: button, drag, SGR coordinates. OFF covers what a device may
  *  have asked for too. */
+/* The terminal marks where a paste begins and ends. */
+#define ZT_PASTE_ON "\033[?2004h"
 #define ZT_MOUSE_ON "\033[?1000h\033[?1002h\033[?1006h"
 #define ZT_MOUSE_OFF                                                                           \
     "\033[?1006l\033[?1015l\033[?1005l\033[?1003l\033[?1002l\033[?1000l\033[?9l\033[?1004l"

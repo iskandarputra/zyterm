@@ -330,7 +330,12 @@ typedef struct zt_ctx {
         char            flash[96];
         struct timespec flash_until;
 
-        bool            full; /**< Full-screen mode: the device owns the
+        /* A paste, from ESC[200~ to ESC[201~. See paste_* in loop/input.c. */
+        unsigned char *paste;
+        size_t         paste_len, paste_cap;
+        bool           pasting, paste_big;
+
+        bool           full;  /**< Full-screen mode: the device owns the
                                    screen, zyterm draws nothing.       */
         bool full_start;      /**< --fullscreen.                      */
         bool full_prefix;     /**< Ctrl+A was pressed in that mode.    */
@@ -557,6 +562,7 @@ typedef struct zt_ctx {
         zt_eol_state   eol_state_out;
         zt_eol_state   eol_state_in;
 
+        int            pace_line_ms, pace_char_ms; /**< --pace, for text and pastes. */
         zt_itm         itm;      /**< --itm. See proto/itm.c.                */
         struct zt_can *can;      /**< --can, or NULL. See proto/can.c.       */
         bool           can_view; /**< The list of IDs is open (Ctrl+A i).    */
@@ -608,6 +614,8 @@ typedef struct zt_ctx {
         char          err[200];    /**< Why the last transfer failed, or "".  */
         uint64_t      done, total; /**< Bytes; total 0 = not known.           */
         int           files;       /**< Finished files of a YMODEM batch.     */
+        bool          text;        /**< Sending text: the screen stays as it is. */
+        unsigned      lines;       /**< Text lines sent so far.               */
         unsigned char buf[2048];   /**< Read from the port, not used yet.     */
         size_t        pos, len;
         /* The prompt that starts one (Ctrl+A u / U): 1 path, 2 protocol. */

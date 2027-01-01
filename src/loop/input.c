@@ -1320,6 +1320,147 @@ static void handle_key(zt_ctx *c, const unsigned char *buf, size_t n) {
     draw_input(c);
 }
 
+/* ── paste ──────────────────────────────────────────────────────────────── */
+#define PASTE_MAX ((size_t)16 << 20)
+
+static const unsigned char kPasteOn[]  = "\033[200~";
+static const unsigned char kPasteOff[] = "\033[201~";
+#define MARK 6 /* length of both */
+
+static void paste_drop(zt_ctx *c) {
+    free(c->tui.paste);
+    c->tui.paste     = NULL;
+    c->tui.paste_len = c->tui.paste_cap = 0;
+    c->tui.pasting = c->tui.paste_big = false;
+}
+
+/* Into the input line, to look at and change before Enter. */
+static void paste_insert(zt_ctx *c, const unsigned char *p, size_t n) {
+    for (size_t i = 0; i < n; i++)
+        if (p[i] == '\t' || (p[i] >= 0x20 && p[i] != 0x7F)) {
+            insert_char(c, p[i]);
+            if (c->proto.local_echo) {
+                direct_send(c, &p[i], 1);
+                c->tui.sent_len = c->tui.input_len;
+                c->tui.cursor   = 0;
+            }
+        }
+    draw_input(c);
+}
+
+/* Several lines: what is in the input line goes first, and a last line without an
+ * end stays there. */
+static void paste_send(zt_ctx *c, const unsigned char *p, size_t n) {
+    size_t whole = n;
+    while (p[whole - 1] != '\n' && p[whole - 1] != '\r')
+        whole--;
+    size_t         typed = c->tui.input_len - c->tui.sent_len;
+    unsigned char *all   = malloc(typed + whole);
+    if (!all) {
+        set_flash(c, "paste dropped: out of memory");
+        return;
+    }
+    memcpy(all, c->tui.input_buf + c->tui.sent_len, typed);
+    memcpy(all + typed, p, whole);
+    c->tui.input_len = c->tui.sent_len = c->tui.cursor = 0;
+    int rc                                             = xfer_send_text(c, all, typed + whole);
+    free(all);
+    if (rc == 0) {
+        paste_insert(c, p + whole, n - whole);
+        set_flash(c, "pasted %u lines", c->xfer.lines);
+    } else
+        set_flash(c, "paste: %s", c->xfer.err);
+}
+
+static void paste_done(zt_ctx *c, const unsigned char *p, size_t n) {
+    size_t first = 0; /* length of the first line */
+    while (first < n && p[first] != '\n' && p[first] != '\r')
+        first++;
+    size_t more = first;
+    while (more < n && (p[more] == '\n' || p[more] == '\r'))
+        more++;
+
+    if (c->xfer.ask == 1 || c->tui.rename_mode || c->tui.search_mode || c->tui.fuzzy_mode) {
+        for (size_t i = 0; i < first; i++)
+            if (p[i] >= 0x20) handle_key(c, &p[i], 1);
+    } else if (c->tui.command_mode || c->tui.settings_mode || c->tui.lines_mode ||
+               c->tui.keybind_visible || c->proto.can_view || c->tui.bookmark_mode ||
+               c->xfer.ask)
+        set_flash(c, "close the menu first, then paste");
+    else if (c->proto.passthrough)
+        direct_send(c, p, n);
+    else if (more == n && first < ZT_INPUT_CAP - 1 - c->tui.input_len) {
+        leave_scroll(c);
+        paste_insert(c, p, first);
+    } else if (c->serial.fd < 0)
+        set_flash(c, "paste dropped: not connected");
+    else if (c->proto.can) { /* each line is a frame, and can_tx() decides */
+        for (size_t i = 0; i < n; i++)
+            if (p[i] != '\n' || i == 0 || p[i - 1] != '\r') handle_key(c, &p[i], 1);
+    } else if (more == n) /* one line, longer than the input line */
+        set_flash(c, "paste dropped: the line is too long");
+    else {
+        leave_scroll(c);
+        paste_send(c, p, n);
+    }
+}
+
+/* Collect a paste. Returns how many bytes of @p buf belong to it. */
+static size_t paste_take(zt_ctx *c, const unsigned char *buf, size_t n) {
+    if (n == 1 && buf[0] == 0x03) { /* a terminal that never ends it */
+        paste_drop(c);
+        set_flash(c, "paste dropped");
+        return 1;
+    }
+    size_t had = c->tui.paste_len;
+    if (had + n > PASTE_MAX) { /* only go on looking for the end */
+        c->tui.paste_big = true;
+        size_t keep      = had < MARK ? had : MARK;
+        if (keep) memmove(c->tui.paste, c->tui.paste + had - keep, keep);
+        c->tui.paste_len = had = keep;
+    }
+    if (had + n > c->tui.paste_cap) {
+        size_t         cap = (had + n) * 2;
+        unsigned char *p   = realloc(c->tui.paste, cap);
+        if (!p) {
+            paste_drop(c);
+            set_flash(c, "paste dropped: out of memory");
+            return n;
+        }
+        c->tui.paste     = p;
+        c->tui.paste_cap = cap;
+    }
+    memcpy(c->tui.paste + had, buf, n);
+    c->tui.paste_len          = had + n;
+    size_t               from = had < MARK ? 0 : had - MARK;
+    const unsigned char *end =
+        memmem(c->tui.paste + from, c->tui.paste_len - from, kPasteOff, MARK);
+    if (!end) return n;
+
+    /* Off the ctx first: sending it takes keys, and those could hold a new one. */
+    unsigned char *p    = c->tui.paste;
+    size_t         len  = (size_t)(end - p);
+    size_t         used = len + MARK - had;
+    bool           big  = c->tui.paste_big;
+    c->tui.paste        = NULL;
+    paste_drop(c);
+    if (big)
+        set_flash(c, "paste dropped: too big, send a file with ctrl+a u");
+    else if (len)
+        paste_done(c, p, len);
+    free(p);
+    c->tui.ui_dirty = true;
+    return used;
+}
+
+static void take_key(zt_ctx *c, const unsigned char *buf, size_t n) {
+    if (n == MARK && !memcmp(buf, kPasteOn, MARK)) {
+        paste_drop(c); /* the start of one that never ended */
+        c->tui.pasting = true;
+    } else if (n != MARK || memcmp(buf, kPasteOff, MARK) != 0)
+        handle_key(c, buf, n);
+}
+
 void handle_stdin_chunk(zt_ctx *c, const unsigned char *buf, size_t n) {
     c->proto.tab_echo = false; /* stop echo capture on any user input */
 
@@ -1331,6 +1472,12 @@ void handle_stdin_chunk(zt_ctx *c, const unsigned char *buf, size_t n) {
         if (c->tui.full) { /* the key before this one switched it on */
             fullscreen_keys(c, buf, n);
             return;
+        }
+        if (c->tui.pasting) {
+            size_t used = paste_take(c, buf, n);
+            buf += used;
+            n -= used;
+            continue;
         }
         size_t pend = c->tui.key_pend_len;
         if (pend > 0) {
@@ -1347,7 +1494,7 @@ void handle_stdin_chunk(zt_ctx *c, const unsigned char *buf, size_t n) {
             /* A tail that turns out not to be a sequence can end before the new
              * bytes start; those then get parsed on their own. */
             size_t used = len > pend ? len - pend : 0;
-            handle_key(c, kp, len);
+            take_key(c, kp, len);
             buf += used;
             n -= used;
             continue;
@@ -1358,7 +1505,7 @@ void handle_stdin_chunk(zt_ctx *c, const unsigned char *buf, size_t n) {
             c->tui.key_pend_len = n;
             return;
         }
-        handle_key(c, buf, len);
+        take_key(c, buf, len);
         buf += len;
         n -= len;
     }

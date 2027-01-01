@@ -24,6 +24,7 @@ absent or marked deferred below is not a working feature.
 | Framing | ✅ | `raw`, `cobs`, `slip`, `hdlc`, `lenpfx` via `--frame` (`src/proto/framing.c`); cycle live with `Ctrl+A F`. |
 | CRC | ✅ | `none`, `ccitt`, `ibm`, `crc32` via `--crc`; cycle live with `Ctrl+A K`. |
 | Full-screen programs | ✅ | `Ctrl+A v`, `--fullscreen` (`src/tui/fullscreen.c`, `src/proto/screen_filter.c`, [ADR-0011](../decisions/0011-full-screen-mode.md)). Checked with BusyBox `vi`, `less` and `top` on simulated ports. |
+| Text at the board's speed | ✅ | `--protocol text`, `--pace`, and pastes of several lines (`src/loop/text.c`). Checked with a simulated board. |
 | File transfer | ✅ | `Ctrl+A u` / `U`, `--send`, `--receive` (`src/loop/xfer.c`). XMODEM and YMODEM built in (`src/proto/xmodem.c`), ZMODEM through `lrzsz`. Checked both ways against `lrzsz` on simulated ports, not yet on a board. |
 | Control lines, RS-485 | ✅ | `--dtr`, `--rts`, `Ctrl+A w`; `--rs485` (`src/serial/lines.c`). DTR/RTS checked against the Linux 16550 driver in QEMU, RS-485 against a simulated driver only. |
 | Autobaud | ✅ | `--autobaud` flag and `Ctrl+A A` probe. |

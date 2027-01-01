@@ -100,8 +100,8 @@ static void rx_ingest(zt_ctx *c, const unsigned char *buf, size_t n) {
 static void dump_sink(zt_ctx *c, const unsigned char *buf, size_t n);
 
 void        rx_deliver(zt_ctx *c, const unsigned char *buf, size_t n) {
-    /* A file sent by a script under --dump: the rest is still the capture. */
-    (!zt_g_ui_active && c->ext.script ? dump_sink : rx_ingest)(c, buf, n);
+    /* A file sent by a script under --dump, or as text: still a capture. */
+    (!zt_g_ui_active && (c->ext.script || c->xfer.text) ? dump_sink : rx_ingest)(c, buf, n);
 }
 
 void rx_ring_ingest(zt_ctx *c, size_t max) {
@@ -251,7 +251,7 @@ static double paint_age_ms(const zt_ctx *c) {
  *
  * Tab-completion echo (c->proto.tab_echo) bypasses the cap: the user is actively
  * watching the input bar grow letter-by-letter. */
-static void paint_if_due(zt_ctx *c) {
+void paint_if_due(zt_ctx *c) {
     /* The DTR/RTS dialog shows live input lines, so it follows them. */
     if (c->tui.lines_mode && c->tui.lines_drawn != c->serial.modem_lines) draw_lines_dialog(c);
     if (c->proto.can_view && paint_age_ms(c) >= ZT_HUD_REFRESH_MS) {

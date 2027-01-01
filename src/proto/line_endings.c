@@ -224,3 +224,24 @@ size_t eol_translate_in(zt_eol_map mode, zt_eol_state *st, const unsigned char *
     if (st) st->saw_cr = saw_cr;
     return w;
 }
+
+/* One "20ms" or "20" of a --pace; 0 to 10000. */
+static const char *pace_part(const char *s, int *ms) {
+    int v = 0;
+    if (*s < '0' || *s > '9') return NULL;
+    for (; *s >= '0' && *s <= '9'; s++)
+        if ((v = v * 10 + (*s - '0')) > 10000) return NULL;
+    if (s[0] == 'm' && s[1] == 's') s += 2;
+    *ms = v;
+    return s;
+}
+
+bool pace_parse(zt_ctx *c, const char *s) {
+    int line = 0, chr = 0;
+    s = pace_part(s, &line);
+    if (s && *s == ',') s = pace_part(s + 1, &chr);
+    if (!s || *s) return false;
+    c->proto.pace_line_ms = line;
+    c->proto.pace_char_ms = chr;
+    return true;
+}

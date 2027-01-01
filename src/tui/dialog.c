@@ -385,6 +385,7 @@ void draw_xfer_dialog(zt_ctx *c) {
         {.key = "y", .label = "YMODEM", .value = "keeps name and size; the usual choice"},
         {.key = "x", .label = "XMODEM", .value = "older, no name or size"},
         {.key = "z", .label = "ZMODEM", .value = "uses the lrzsz package"},
+        {.key = "t", .label = "text", .value = "line by line, as if typed"}, /* send only */
     };
     char        title[96];
     const char *base = strrchr(c->xfer.path, '/'); /* of a long path, the end matters */
@@ -392,7 +393,8 @@ void draw_xfer_dialog(zt_ctx *c) {
     snprintf(title, sizeof title, "%s %.60s", c->xfer.sending ? "send" : "receive into", base);
     clip_text(title, 60);
     c->tui.dialog_page = 0;
-    draw_dialog(c, title, ROWS(rows), 1, 46, "start the other side first   esc cancel");
+    draw_dialog(c, title, rows, c->xfer.sending ? 4 : 3, 1, 46,
+                "start the other side first   esc cancel");
     ob_flush();
 }
 

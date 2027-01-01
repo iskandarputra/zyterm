@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Homebrew: `brew install iskandarputra/zyterm/zyterm`, on Linux and on macOS (beta).
 - Plain `zyterm` opens a list of serial ports with the name of each adapter. An adapter that is plugged in
   while the list is open appears at once. `--list` prints the same for scripts.
+- `--protocol text` with `--send`, and `t` in the `Ctrl+A u` dialog, send a file line by line. `--pace 20ms`
+  waits after each line, for boards that lose text while they are busy.
 - Settings can come back by themselves: `Ctrl+A o`, then `s`, saves them for the connected adapter, and
   they load the next time it is used. `~/.config/zyterm/config.conf` holds defaults for every port.
   `--no-config` skips both.
@@ -23,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the data. `--no-lock` opens the port anyway.
 
 ### Changed
+- Pasting several lines keeps the screen live, and `Esc` stops it. It follows `--pace`. One pasted line
+  waits in the input line for `Enter`, and control characters in a paste are no longer commands.
 - A command-line flag now wins over `--profile` wherever it stands on the line, also after a reload.
 
 ### Fixed

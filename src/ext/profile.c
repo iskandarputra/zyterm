@@ -19,6 +19,7 @@
  *   osc52        = true|false
  *   map_out      = none|cr|lf|crlf|cr_crlf|lf_crlf
  *   map_in       = none|cr|lf|crlf|cr_crlf|lf_crlf
+ *   pace         = 20ms,2ms       (pause after a line, after a character)
  *   theme        = dark|light|mono
  *   watch_beep   = true|false
  *   echo, hex, timestamps, level_colors, device_colors, hide_dbg, hide_inf,
@@ -111,10 +112,11 @@ static int name_index(const char *const *names, int n, const char *v) {
 
 /* Every key a file may hold. Its place here is its bit in ctx.ext.fixed_keys. */
 static const char *const kKeys[] = {
-    "device",       "baud",          "data_bits",  "parity",   "stop_bits",  "flow",
-    "reconnect",    "osc52",         "frame",      "crc",      "log_format", "map_out",
-    "map_in",       "theme",         "watch_beep", "echo",     "hex",        "timestamps",
-    "level_colors", "device_colors", "hide_dbg",   "hide_inf", "mouse",      "tx_timestamps"};
+    "device",     "baud",      "data_bits",  "parity",        "stop_bits",
+    "flow",       "reconnect", "osc52",      "frame",         "crc",
+    "log_format", "map_out",   "map_in",     "theme",         "watch_beep",
+    "echo",       "hex",       "timestamps", "level_colors",  "device_colors",
+    "hide_dbg",   "hide_inf",  "mouse",      "tx_timestamps", "pace"};
 enum { BIT_DEVICE = 0, BIT_WATCH = 40, BIT_MACRO1 = 41 };
 
 static int key_bit(const char *k) {
@@ -207,6 +209,8 @@ static int load_file(zt_ctx *c, const char *name, unsigned long long skip) {
             (void)eol_parse(v, &c->proto.map_out);
         } else if (!strcmp(k, "map_in")) {
             (void)eol_parse(v, &c->proto.map_in);
+        } else if (!strcmp(k, "pace")) {
+            (void)pace_parse(c, v);
         } else if (!strcmp(k, "theme")) {
             zt_theme t;
             if (theme_parse(v, &t)) theme_set(c, t);
@@ -381,6 +385,7 @@ static int save_file(zt_ctx *c, const char *name, bool with_device, bool all) {
     fprintf(fp, "crc = %s\n", kCrc[c->proto.crc_mode]);
     fprintf(fp, "log_format = %s\n", kLog[c->log.format]);
     fprintf(fp, "map_out = %s\n", eol_name(c->proto.map_out));
+    fprintf(fp, "pace = %dms,%dms\n", c->proto.pace_line_ms, c->proto.pace_char_ms);
     fprintf(fp, "map_in = %s\n", eol_name(c->proto.map_in));
     if (all || c->tui.theme != c->ext.base_theme)
         fprintf(fp, "theme = %s\n", theme_name(c->tui.theme));

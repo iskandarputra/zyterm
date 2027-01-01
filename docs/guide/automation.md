@@ -82,6 +82,7 @@ top of the file:
 | `log_format` | `text`/`json`/`raw`/`candump`            | `--log-format`     |
 | `map_out`    | `none`/`cr`/`lf`/`crlf`/`cr-crlf`/`lf-crlf` | `--map-out`     |
 | `map_in`     | same as `map_out`                       | `--map-in`         |
+| `pace`       | `20ms` or `20ms,2ms`                     | `--pace`           |
 | `theme`      | `dark`/`light`/`mono`                    | `--theme`          |
 | `echo`       | `true` / `false`                         | `--echo`           |
 | `hex`        | `true` / `false`                         | `--hex`            |

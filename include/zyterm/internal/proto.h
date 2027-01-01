@@ -119,6 +119,9 @@ bool passthrough_handle(zt_ctx *c, const unsigned char *buf, size_t n);
 #define ZT_EOL_OUT_CAP(n) ((n) * 2u)
 /** Parse a CLI token (`none|cr|lf|crlf|cr-crlf|lf-crlf`); returns -1 on bad. */
 int eol_parse(const char *token, zt_eol_map *out);
+/** --pace "20ms,2ms": a pause after each line, and after each character. False and
+ *  nothing changed if @p s is something else. */
+bool pace_parse(zt_ctx *c, const char *s);
 /** Stable short name for an enum value (for HUD / `--help`). */
 const char *eol_name(zt_eol_map m);
 /** Apply the outgoing rewrite. Returns bytes written into @c out (≤ out_cap).

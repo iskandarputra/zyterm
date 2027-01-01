@@ -178,7 +178,12 @@ deadline or is non-blocking, and never depends on a remote peer or child coopera
   wait goes through `core.io_wait`, which serves the keyboard, the screen and every service, and
   returns -1 once the operator cancels. Never call `poll`, `sleep` or a blocking `read` in them.
   The one exception is stopping `sz`/`rz`: at most 3 s, then `SIGKILL`.
-  - `where`: `xfer_wait` in `src/loop/xfer.c`, `io_wait` in `src/proto/xmodem.c`.
+  - `where`: `xfer_wait` in `src/loop/xfer.c`, `io_wait` in `src/proto/xmodem.c`, `src/loop/text.c`.
+
+- **A paste is text, never keys.** What the terminal sends between `ESC[200~` and `ESC[201~` is not looked at
+  for commands. Everything that takes the terminal over (full screen, leaving) switches the marks off, and
+  coming back switches them on.
+  - `where`: `paste_*` in `src/loop/input.c`, `ui_open`, `fullscreen_leave`; `tests/unit/test_text.c`.
 
 - **The reconnect loop never looks up a name or connects itself.** It asks `transport_open_async()`, whose
   helper thread gets a copy of the address and never sees `zt_ctx`. Main and the thread each hold a

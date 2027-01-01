@@ -60,7 +60,7 @@ The status is 0 at the end of the file, the number given to `exit`, or 1 after `
 | `dtr on`, `rts off`, `dtr pulse 100ms` | Switch a control line. |
 | `break` | Send a break. |
 | `baud 921600` | Change the speed. |
-| `sendfile "fw.bin" ymodem` | Send a file; also `xmodem`, `zmodem`. Relative to where zyterm was started. |
+| `sendfile "fw.bin" ymodem` | Send a file; also `xmodem`, `zmodem`, `text`. Relative to where zyterm was started. |
 | `print "text"`, `log "text"` | Show a message; `log` also writes it to the log file (text and JSON). |
 | `run "command"` | Run a shell command and wait for it, see below. |
 | `include "other.zs"` | Insert another file, relative to this one. |

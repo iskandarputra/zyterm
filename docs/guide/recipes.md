@@ -219,6 +219,25 @@ whole window. `Ctrl+A v` brings zyterm back.
 - Logging goes on. The history, `--watch` and `--on-match` rest until you return.
 - `--fullscreen` starts this way.
 
+## Sending text: settings, scripts, a U-Boot environment
+
+A board's console reads its input while it does other work, and often loses what arrives too fast. Send
+the file as text, with a pause after each line:
+
+```sh
+zyterm --send env.txt --protocol text --pace 20ms /dev/ttyUSB0
+```
+
+In a running session use `Ctrl+A u`, the path, then `t`. Or paste: several lines are sent the same way. The
+answers of the board stay visible, the status bar shows how far it is, and `Esc` stops.
+
+- Text still goes missing? Try `--pace 50ms`, or `--pace 20ms,2ms` to also wait after each character.
+- Without `--pace`, zyterm waits 2 ms after each character. `--pace 0` is the fastest.
+- Found the right value? `Ctrl+A o`, then `s`, saves it for this adapter.
+- USB adapters collect characters before they pass them on, so very short pauses are not exact.
+- A single pasted line waits in the input line until you press `Enter`.
+- It can't check that everything arrived. For that, use YMODEM below.
+
 ## File transfer: XMODEM / YMODEM / ZMODEM
 
 Start the other side first, for example `rb` in the board's shell or `loady` in U-Boot. Then press

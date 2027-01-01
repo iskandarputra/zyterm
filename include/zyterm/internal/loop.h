@@ -23,6 +23,8 @@ void handle_escape_seq(zt_ctx *c, const unsigned char *buf, size_t n);
 void insert_char(zt_ctx *c, unsigned char k);
 void delete_before_cursor(zt_ctx *c);
 void handle_stdin_chunk(zt_ctx *c, const unsigned char *buf, size_t n);
+/** Repaint if something changed, at most once per frame. */
+void paint_if_due(zt_ctx *c);
 
 /* ── loop/send.c ───────────────────────────────────────────────────────── */
 void trickle_send(zt_ctx *c, const unsigned char *buf, size_t n);
@@ -34,12 +36,14 @@ void flush_unsent(zt_ctx *c);
 void loop_wire_sinks(zt_ctx *c);
 
 /* ── loop/xfer.c ───────────────────────────────────────────────────────── */
-typedef enum { ZT_XFER_YMODEM = 0, ZT_XFER_XMODEM, ZT_XFER_ZMODEM } zt_xfer_proto;
+typedef enum { ZT_XFER_YMODEM = 0, ZT_XFER_XMODEM, ZT_XFER_ZMODEM, ZT_XFER_TEXT } zt_xfer_proto;
 const char *xfer_proto_name(zt_xfer_proto p);
 /** Run one transfer to its end. @p path is the file to send, the file to create
  *  (XMODEM receive) or the directory to receive into. Returns 0, or -1 with the
  *  reason in xfer.err. Serves the UI and every service while it runs. */
 int xfer_run(zt_ctx *c, zt_xfer_proto proto, bool send, const char *path);
+/** Send text from memory, such as a paste. */
+int xfer_send_text(zt_ctx *c, const unsigned char *buf, size_t n);
 /** --send / --receive without the interface: exit status 0 or 1. */
 int run_transfer(zt_ctx *c, zt_xfer_proto proto, bool send, const char *path);
 /** For scripts: send and close the progress dialog again. */
@@ -49,6 +53,10 @@ void script_prompt(zt_ctx *c);
 /* The Ctrl+A u / U prompts. */
 void xfer_prompt(zt_ctx *c, bool send);
 void xfer_key(zt_ctx *c, const unsigned char *buf, size_t n);
+
+/* ── loop/text.c ───────────────────────────────────────────────────────── */
+/** Send @p in line by line at the --pace; xfer_run() is the way in. */
+int text_send(zt_ctx *c, FILE *in);
 
 /* ── loop/rx_thread.c ──────────────────────────────────────────────────── */
 int    rx_thread_start(zt_ctx *c);

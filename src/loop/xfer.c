@@ -36,6 +36,11 @@ static double          since(const struct timespec *t0) {
 
 static void show_progress(zt_ctx *c) {
     if (c->xfer.done == 0) now(&s_start); /* waiting is not part of the speed */
+    if (c->xfer.text && zt_g_ui_active) { /* the status bar says it, and the device talks */
+        paint_if_due(c);
+        ob_flush();
+        return;
+    }
     if (since(&s_drawn) * 1000.0 < PROGRESS_MS) return;
     now(&s_drawn);
     if (zt_g_ui_active) {
@@ -119,14 +124,36 @@ static int receive_to(zt_ctx *c, const char *path) {
     return 0;
 }
 
-static const char *const kNames[] = {"YMODEM", "XMODEM", "ZMODEM"};
+static const char *const kNames[] = {"YMODEM", "XMODEM", "ZMODEM", "text"};
 
 const char              *xfer_proto_name(zt_xfer_proto p) {
     return kNames[p];
 }
 
-int xfer_run(zt_ctx *c, zt_xfer_proto proto, bool send, const char *path) {
+static int send_text_file(zt_ctx *c, const char *path) {
+    struct stat st;
+    FILE       *f = fopen(path, "rb");
+    if (!f || fstat(fileno(f), &st) != 0) {
+        snprintf(c->xfer.err, sizeof c->xfer.err, "%s: %s", path, strerror(errno));
+        if (f) fclose(f);
+        return -1;
+    }
+    const char *base = strrchr(path, '/');
+    snprintf(c->xfer.name, sizeof c->xfer.name, "%s", base ? base + 1 : path);
+    c->xfer.total = S_ISREG(st.st_mode) ? (uint64_t)st.st_size : 0;
+    int rc        = text_send(c, f);
+    fclose(f);
+    return rc;
+}
+
+static int run(zt_ctx *c, zt_xfer_proto proto, bool send, const char *path, FILE *text,
+               size_t text_len) {
+    if (c->xfer.active) { /* a script, while the operator sends something */
+        snprintf(c->xfer.err, sizeof c->xfer.err, "another transfer is running");
+        return -1;
+    }
     c->xfer.err[0] = '\0';
+    c->xfer.text   = proto == ZT_XFER_TEXT;
     if (c->serial.fd < 0) {
         snprintf(c->xfer.err, sizeof c->xfer.err, "no device");
         return -1;
@@ -135,26 +162,35 @@ int xfer_run(zt_ctx *c, zt_xfer_proto proto, bool send, const char *path) {
         snprintf(c->xfer.err, sizeof c->xfer.err, "not with --can");
         return -1;
     }
-    if (!c->serial.is_socket && c->serial.data_bits != 8) {
+    if (!c->xfer.text && !c->serial.is_socket && c->serial.data_bits != 8) {
         snprintf(c->xfer.err, sizeof c->xfer.err, "file transfer needs 8 data bits");
         return -1;
     }
     rx_thread_pause(c); /* delivers what the ring still holds */
     /* XON/XOFF would swallow 0x11 and 0x13 out of the file. ZMODEM escapes them. */
-    bool soft_flow = !c->serial.is_socket && c->serial.flow == 2 && proto != ZT_XFER_ZMODEM;
+    bool soft_flow =
+        !c->serial.is_socket && c->serial.flow == 2 && proto != ZT_XFER_ZMODEM && !c->xfer.text;
     if (soft_flow) (void)apply_flow(c->serial.fd, 0);
 
     c->xfer.active  = true;
     c->xfer.sending = send;
     c->xfer.cancel  = false;
     c->xfer.files   = 0;
-    c->core.io_wait = xfer_wait;
+    c->xfer.done = c->xfer.total = 0;
+    c->xfer.lines                = 0;
+    c->core.io_wait              = xfer_wait;
     now(&s_start);
     s_drawn             = (struct timespec){0};
-    c->tui.popup_active = zt_g_ui_active;
+    c->tui.popup_active = zt_g_ui_active && !c->xfer.text;
 
     int rc;
-    if (proto == ZT_XFER_ZMODEM)
+    if (text) {
+        c->xfer.total = text_len;
+        snprintf(c->xfer.name, sizeof c->xfer.name, "the paste");
+        rc = text_send(c, text);
+    } else if (c->xfer.text)
+        rc = send_text_file(c, path);
+    else if (proto == ZT_XFER_ZMODEM)
         rc = send ? zmodem_send(c, path) : zmodem_receive(c, path);
     else if (proto == ZT_XFER_XMODEM)
         rc = send ? xmodem_send(c, path) : receive_to(c, path);
@@ -168,7 +204,23 @@ int xfer_run(zt_ctx *c, zt_xfer_proto proto, bool send, const char *path) {
     size_t left = c->xfer.len - c->xfer.pos;
     if (left) rx_deliver(c, c->xfer.buf + c->xfer.pos, left);
     c->xfer.pos = c->xfer.len = 0;
+    c->xfer.text              = false;
     rx_thread_unpause(c);
+    return rc;
+}
+
+int xfer_run(zt_ctx *c, zt_xfer_proto proto, bool send, const char *path) {
+    return run(c, proto, send, path, NULL, 0);
+}
+
+int xfer_send_text(zt_ctx *c, const unsigned char *buf, size_t n) {
+    FILE *f = fmemopen((void *)(uintptr_t)buf, n, "rb");
+    if (!f) {
+        snprintf(c->xfer.err, sizeof c->xfer.err, "%s", strerror(errno));
+        return -1;
+    }
+    int rc = run(c, ZT_XFER_TEXT, true, NULL, f, n);
+    fclose(f);
     return rc;
 }
 
@@ -190,8 +242,11 @@ static void describe(zt_ctx *c, int rc, char *out, size_t cap) {
 }
 
 int run_transfer(zt_ctx *c, zt_xfer_proto proto, bool send, const char *path) {
-    fprintf(stderr, "zyterm: %s with %s, waiting for the device\n",
-            send ? "sending" : "receiving", xfer_proto_name(proto));
+    if (proto == ZT_XFER_TEXT)
+        fprintf(stderr, "zyterm: sending %s as text\n", path);
+    else
+        fprintf(stderr, "zyterm: %s with %s, waiting for the device\n",
+                send ? "sending" : "receiving", xfer_proto_name(proto));
     now(&c->core.t_start);
     int  rc = xfer_run(c, proto, send, path);
     char msg[400];
@@ -322,6 +377,7 @@ void xfer_key(zt_ctx *c, const unsigned char *buf, size_t n) {
         if (k == 'y') start(c, ZT_XFER_YMODEM);
         if (k == 'x') start(c, ZT_XFER_XMODEM);
         if (k == 'z') start(c, ZT_XFER_ZMODEM);
+        if (k == 't' && c->xfer.sending) start(c, ZT_XFER_TEXT);
         return;
     }
     if (k == '\r' || k == '\n') {

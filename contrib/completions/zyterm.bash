@@ -7,7 +7,7 @@ _zyterm() {
     _init_completion || return
 
     local opts="
-        --send --receive --protocol
+        --send --receive --protocol --pace
         -b --baud --data --parity --stop --flow --dtr --rts --rs485 --reconnect
         --no-reconnect --no-lock --list --no-config --port-glob --match-vid-pid --map-out --map-in --threaded
         --autobaud
@@ -27,7 +27,7 @@ _zyterm() {
             --script-check|--metrics)
             _filedir; return 0 ;;
         --protocol)
-            COMPREPLY=( $(compgen -W "ymodem xmodem zmodem" -- "$cur") ); return 0 ;;
+            COMPREPLY=( $(compgen -W "ymodem xmodem zmodem text" -- "$cur") ); return 0 ;;
         -b|--baud)
             COMPREPLY=( $(compgen -W "9600 19200 38400 57600 115200 230400 460800 921600 1500000 3000000" -- "$cur") ); return 0 ;;
         --data)
