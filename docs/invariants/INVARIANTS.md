@@ -321,6 +321,19 @@ operator explicitly opted into raw passthrough.
   recorder a single observation point.
   - `where`: `src/core/core.c:150-174` (`ob_write` / `ob_flush`), `:144-148` (record callback).
 
+- **zyterm's own colours are defined only in `src/core/theme.c`.** Drawing code names a role
+  (`th(c, ZT_ROLE_MUTED)`), never a colour, and a state is never shown by colour alone: it also has
+  a word or a symbol. Role strings start with a reset and set no background, so nothing leaks from
+  one item into the next and the operator's own background shows through. This concerns zyterm's
+  text only; device colours pass unchanged as described above.
+  - `where`: `make theme-check` (runs in CI) rejects colour escapes elsewhere in `src/`. Its
+    exemption list in the Makefile names the files that do not follow the rule yet.
+
+- **Rows are mapped to lines only through `zt_body_top()` / `zt_body_rows()`.** The output area does
+  not start on a fixed row: there is a rule under the status bar when the terminal has at least
+  `ZT_RULE_MIN_ROWS` rows. Drawing, scrolling, search, bookmarks and the mouse must agree.
+  - `where`: `src/zt_ctx.h` (end of file); checked by `tests/unit/test_ui.c`.
+
 ---
 
 ## 7. Network bridge & local-IPC trust boundary

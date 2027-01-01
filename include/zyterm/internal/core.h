@@ -92,6 +92,15 @@ void setup_stdin_raw(void);
 /** UTF-8-aware visible width of @p s with CSI escapes stripped. */
 int visible_len(const char *s);
 
+/* ── core/theme.c ──────────────────────────────────────────────────────── */
+
+/** Work out how many colours the terminal can show from the environment. */
+void theme_init(zt_ctx *c);
+/** Complete SGR string for @p role (starts with a reset, sets no background). */
+const char *th(const zt_ctx *c, zt_role role);
+/** SGR string for a line that matched `--watch` pattern number @p slot. */
+const char *th_watch(const zt_ctx *c, int slot);
+
 /* ── core/crc.c ────────────────────────────────────────────────────────── */
 
 uint32_t crc_compute(zt_crc_mode m, const unsigned char *buf, size_t n);

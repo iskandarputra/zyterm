@@ -30,13 +30,13 @@
 
 /* ------------------------------ RX rendering ----------------------------- */
 
-const char *zephyr_color(const unsigned char *line, size_t len) {
+static zt_role level_role(const unsigned char *line, size_t len) {
     if (len >= 2 && line[1] == ':') {
         switch (line[0]) {
-        case 'E': return "\033[1;31m";
-        case 'W': return "\033[1;33m";
-        case 'I': return "\033[32m";
-        case 'D': return "\033[38;5;244m";
+        case 'E': return ZT_ROLE_ERR;
+        case 'W': return ZT_ROLE_WARN;
+        case 'I': return ZT_ROLE_OK;
+        case 'D': return ZT_ROLE_MUTED;
         }
     }
     size_t i = 0;
@@ -50,12 +50,12 @@ const char *zephyr_color(const unsigned char *line, size_t len) {
     }
     if (i + 5 <= len && line[i] == '<') {
         const unsigned char *p = line + i + 1;
-        if (p[0] == 'e' && p[1] == 'r' && p[2] == 'r' && p[3] == '>') return "\033[1;31m";
-        if (p[0] == 'w' && p[1] == 'r' && p[2] == 'n' && p[3] == '>') return "\033[1;33m";
-        if (p[0] == 'i' && p[1] == 'n' && p[2] == 'f' && p[3] == '>') return "\033[32m";
-        if (p[0] == 'd' && p[1] == 'b' && p[2] == 'g' && p[3] == '>') return "\033[38;5;244m";
+        if (p[0] == 'e' && p[1] == 'r' && p[2] == 'r' && p[3] == '>') return ZT_ROLE_ERR;
+        if (p[0] == 'w' && p[1] == 'r' && p[2] == 'n' && p[3] == '>') return ZT_ROLE_WARN;
+        if (p[0] == 'i' && p[1] == 'n' && p[2] == 'f' && p[3] == '>') return ZT_ROLE_OK;
+        if (p[0] == 'd' && p[1] == 'b' && p[2] == 'g' && p[3] == '>') return ZT_ROLE_MUTED;
     }
-    return "";
+    return ZT_ROLE_TEXT;
 }
 
 void emit_ts(zt_ctx *c) {
@@ -63,8 +63,8 @@ void emit_ts(zt_ctx *c) {
     struct timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     const char *hms = zt_cached_hhmmss(ts.tv_sec);
-    char        s[40];
-    int         sn = snprintf(s, sizeof s, "\033[38;5;240m[%s.%03ld]\033[0m ", hms,
+    char        s[64];
+    int         sn = snprintf(s, sizeof s, "%s[%s.%03ld]\033[0m ", th(c, ZT_ROLE_MUTED), hms,
                               (long)(ts.tv_nsec / 1000000));
     if (sn > 0) ob_write(s, (size_t)sn);
 }
@@ -80,7 +80,7 @@ void emit_colored_line(zt_ctx *c, const unsigned char *line, size_t len) {
     if (len >= 15 && line[0] == '[' && line[3] == ':' && line[6] == ':' && line[9] == '.' &&
         line[13] == ']' && line[14] == ' ') {
         if (c->proto.show_ts) {
-            ob_cstr("\033[38;5;240m");
+            ob_cstr(th(c, ZT_ROLE_MUTED));
             ob_write(line, 15);
             ob_cstr("\033[0m");
         }
@@ -88,10 +88,10 @@ void emit_colored_line(zt_ctx *c, const unsigned char *line, size_t len) {
     }
     const unsigned char *content = line + off;
     size_t               clen    = len - off;
-    const char          *color   = c->proto.color_on ? zephyr_color(content, clen) : "";
-    if (*color) ob_cstr(color);
+    zt_role              role    = c->proto.color_on ? level_role(content, clen) : ZT_ROLE_TEXT;
+    if (role != ZT_ROLE_TEXT) ob_cstr(th(c, role));
     ob_write(content, clen);
-    if (*color) ob_cstr("\033[0m");
+    if (role != ZT_ROLE_TEXT) ob_cstr("\033[0m");
 }
 
 /* Bytes flush_line() may add around the content: the "[HH:MM:SS.mmm] " prefix
@@ -161,18 +161,7 @@ void flush_line(zt_ctx *c) {
 
     if (c->tui.sb_offset == 0 && !c->tui.popup_active) {
         if (watch_idx) {
-            /* watch hit: reverse video + color per watch slot */
-            static const char *wc[ZT_WATCH_MAX] = {
-                "\033[30;103m", /* yellow bg */
-                "\033[30;101m", /* red bg */
-                "\033[30;102m", /* green bg */
-                "\033[30;106m", /* cyan bg */
-                "\033[30;105m", /* magenta bg */
-                "\033[30;104m", /* blue bg */
-                "\033[30;47m",  /* white bg */
-                "\033[30;100m", /* dim bg */
-            };
-            ob_cstr(wc[(watch_idx - 1) % ZT_WATCH_MAX]);
+            ob_cstr(th_watch(c, watch_idx - 1));
             size_t skip = c->proto.show_ts ? 0 : off;
             ob_write(c->log.line + skip, c->log.line_len - skip);
             ob_cstr("\033[0m");
@@ -190,71 +179,68 @@ void flush_line(zt_ctx *c) {
 
 /* ----------------------------- hex dump ---------------------------------- */
 
-/** Return an SGR color code for a raw byte value in the hex dump.
- *  - 0x00       → dim gray   (null bytes stand out less)
- *  - 0x20-0x7E  → green      (printable ASCII)
- *  - 0x01-0x1F, 0x7F → yellow (control chars)
- *  - 0x80-0xFF  → magenta    (high / extended bytes)                      */
-static const char *hex_byte_color(unsigned char b) {
-    if (b == 0x00) return "\033[38;5;240m";
-    if (b >= 0x20 && b <= 0x7E) return "\033[32m";
-    if (b <= 0x1F || b == 0x7F) return "\033[33m";
-    return "\033[35m"; /* 0x80-0xFF */
+/** How a raw byte is shown in the hex dump: null bytes stand back, text is plain,
+ *  control bytes and bytes >= 0x80 stand out. */
+static zt_role hex_byte_role(unsigned char b) {
+    if (b == 0x00) return ZT_ROLE_MUTED;
+    if (b >= 0x20 && b <= 0x7E) return ZT_ROLE_TEXT;
+    if (b <= 0x1F || b == 0x7F) return ZT_ROLE_WARN;
+    return ZT_ROLE_ACCENT; /* 0x80-0xFF */
 }
 
-/** Format the accumulated hex_row into a colorized hexdump line and push it
- *  through flush_line() so it enters scrollback (selection, scroll, log).
+/* Small bounded builder for one dump row. Emits a colour only when it changes,
+ * which keeps a row well inside the buffer even with truecolor strings. */
+typedef struct {
+    char    s[2048];
+    size_t  n;
+    zt_role role;
+} hex_row_buf;
+
+static void hex_put(zt_ctx *c, hex_row_buf *r, zt_role role, const char *s) {
+    const char *col = role != r->role ? th(c, role) : "";
+    size_t      cl = strlen(col), sl = strlen(s);
+    if (r->n + cl + sl > sizeof r->s) return;
+    memcpy(r->s + r->n, col, cl);
+    memcpy(r->s + r->n + cl, s, sl);
+    r->n += cl + sl;
+    r->role = role;
+}
+
+/** Format the accumulated hex_row into a hexdump line and push it through
+ *  flush_line() so it enters scrollback (selection, scroll, log):
  *
- *  Visual format (colors embedded via SGR):
- *    XXXXXXXX  XX XX XX XX XX XX XX XX  XX XX XX XX XX XX XX XX  |................|
- *    ^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^
- *    cyan      per-byte color                                     dim dots / text  */
+ *    XXXXXXXX  XX XX XX XX XX XX XX XX  XX XX XX XX XX XX XX XX  |................| */
 void hex_flush_row(zt_ctx *c) {
     if (c->log.hex_row_len == 0) return;
-    char tmp[1024];
-    int  pos = 0;
+    hex_row_buf r = {.n = 0, .role = ZT_ROLE_TEXT};
+    char        t[24];
 
-#define HEX_APP(fmt, ...)                                                                      \
-    pos += snprintf(tmp + pos, sizeof tmp - (size_t)pos, fmt, ##__VA_ARGS__)
-
-    /* Offset address — cyan */
-    HEX_APP("\033[36m%08llX\033[0m  ", (unsigned long long)c->log.hex_offset);
-
-    /* First 8 hex bytes */
-    for (unsigned j = 0; j < 8; j++) {
-        if (j < c->log.hex_row_len)
-            HEX_APP("%s%02X\033[0m ", hex_byte_color(c->log.hex_row[j]), c->log.hex_row[j]);
-        else
-            HEX_APP("   ");
+    snprintf(t, sizeof t, "%08llX  ", (unsigned long long)c->log.hex_offset);
+    hex_put(c, &r, ZT_ROLE_MUTED, t);
+    for (unsigned j = 0; j < 16; j++) {
+        if (j < c->log.hex_row_len) {
+            snprintf(t, sizeof t, "%02X ", c->log.hex_row[j]);
+            hex_put(c, &r, hex_byte_role(c->log.hex_row[j]), t);
+        } else
+            hex_put(c, &r, r.role, "   ");
+        if (j == 7 || j == 15) hex_put(c, &r, r.role, " ");
     }
-    tmp[pos++] = ' '; /* group gap */
-
-    /* Next 8 hex bytes */
-    for (unsigned j = 8; j < 16; j++) {
-        if (j < c->log.hex_row_len)
-            HEX_APP("%s%02X\033[0m ", hex_byte_color(c->log.hex_row[j]), c->log.hex_row[j]);
-        else
-            HEX_APP("   ");
-    }
-    tmp[pos++] = ' '; /* pad before ASCII */
-
-    /* ASCII sidebar — dim separators, per-byte coloring */
-    HEX_APP("\033[38;5;240m|\033[0m");
+    hex_put(c, &r, ZT_ROLE_MUTED, "|");
     for (unsigned j = 0; j < c->log.hex_row_len; j++) {
-        unsigned char b = c->log.hex_row[j];
-        if (b >= 0x20 && b <= 0x7E)
-            HEX_APP("\033[37m%c\033[0m", (char)b);
-        else
-            HEX_APP("\033[38;5;240m.\033[0m");
+        unsigned char b    = c->log.hex_row[j];
+        bool          text = b >= 0x20 && b <= 0x7E;
+        t[0]               = text ? (char)b : '.';
+        t[1]               = 0;
+        hex_put(c, &r, text ? ZT_ROLE_TEXT : ZT_ROLE_MUTED, t);
     }
-    HEX_APP("\033[38;5;240m|\033[0m");
-#undef HEX_APP
+    hex_put(c, &r, ZT_ROLE_MUTED, "|");
+    hex_put(c, &r, ZT_ROLE_TEXT, "");
 
-    /* Copy into log_line and flush through the normal path
+    /* Copy into the line buffer and flush through the normal path
      * (scrollback_push → watch_match → screen write). */
-    size_t len = (size_t)pos;
-    if (len > ZT_LINEBUF_CAP) len = ZT_LINEBUF_CAP;
-    memcpy(c->log.line, tmp, len);
+    size_t len = r.n;
+    if (len > LINE_CONTENT_CAP) len = LINE_CONTENT_CAP;
+    memcpy(c->log.line, r.s, len);
     c->log.line_len = len;
     flush_line(c);
 

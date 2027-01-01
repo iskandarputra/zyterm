@@ -155,9 +155,8 @@ static void selection_ordered(const zt_ctx *c, int *fl, int *fc, int *ll, int *l
  * Returns -1 if the row is outside the body region. The mapped line may
  * still be off the end of the available history; callers should check. */
 static int row_to_line_from_bottom(const zt_ctx *c, int screen_row) {
-    int vis = c->tui.rows - 2;
-    if (vis < 1) return -1;
-    int r_in_vis = screen_row - 2;
+    int vis      = zt_body_rows(c);
+    int r_in_vis = screen_row - zt_body_top(c);
     if (r_in_vis < 0 || r_in_vis >= vis) return -1;
     return c->tui.sb_offset + (vis - 1 - r_in_vis);
 }
@@ -173,8 +172,8 @@ static int line_from_bottom_to_sb_index(const zt_ctx *c, int line_from_bottom) {
 /* Draw the scroll region from the scrollback buffer at the current offset.
  * When sb_offset == 0 this shows the most recent lines (live tail). */
 void redraw_scrollback(zt_ctx *c) {
-    int vis = c->tui.rows - 2;
-    if (vis <= 0) return;
+    int vis = zt_body_rows(c);
+    draw_rule(c); /* a dialog may have covered it */
 
     /* Pre-compute selection bounds once (in ordered form) so each row can
      * cheaply test whether it falls inside without doing an anchor swap
@@ -185,7 +184,7 @@ void redraw_scrollback(zt_ctx *c) {
     if (have_sel) selection_ordered(c, &sel_fl, &sel_fc, &sel_ll, &sel_lc);
 
     for (int r = 0; r < vis; r++) {
-        int  row_num          = r + 2;
+        int  row_num          = r + zt_body_top(c);
         int  line_from_bottom = c->tui.sb_offset + (vis - 1 - r);
 
         char mv[32];
@@ -285,15 +284,15 @@ void redraw_scrollback(zt_ctx *c) {
             snprintf(sc, sizeof sc, "\033[%d;%dH", row_num, c->tui.cols);
             ob_cstr(sc);
             if (r >= bar_top && r < bar_top + bar_h)
-                ob_cstr("\033[38;5;111m\xe2\x96\x90\033[0m"); /* ▐ thumb */
+                ob_cstr(th(c, ZT_ROLE_MUTED)), ob_cstr("\xe2\x96\x90\033[0m"); /* ▐ */
             else
-                ob_cstr("\033[38;5;237m\xe2\x94\x82\033[0m"); /* │ track */
+                ob_cstr(th(c, ZT_ROLE_FAINT)), ob_cstr("\xe2\x94\x82\033[0m"); /* │ */
         }
     }
 }
 
 void scroll_up(zt_ctx *c, int lines) {
-    int vis    = c->tui.rows - 2;
+    int vis    = zt_body_rows(c);
     int maxoff = c->log.sb_count - vis;
     if (maxoff < 0) maxoff = 0;
     c->tui.sb_offset += lines;

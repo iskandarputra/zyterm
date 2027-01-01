@@ -15,22 +15,27 @@
 #include "render.h"
 
 /* ── tui/hud.c ─────────────────────────────────────────────────────────── */
-void   fmt_bytes(uint64_t v, char *out, size_t cap);
-void   fmt_hms(double sec, char *out, size_t cap);
-void   query_winsize(zt_ctx *c);
-void   draw_hud(zt_ctx *c);
+void fmt_bytes(uint64_t v, char *out, size_t cap);
+void fmt_hms(double sec, char *out, size_t cap);
+void query_winsize(zt_ctx *c);
+void draw_hud(zt_ctx *c);
+/** Shorten plain text @p s in place to @p cells columns, ending in an ellipsis. */
+void   clip_text(char *s, int cells);
 size_t build_prompt(zt_ctx *c, char *buf, size_t cap);
 void   draw_input(zt_ctx *c);
+void   draw_rule(zt_ctx *c);
 void   apply_layout(zt_ctx *c);
-void   draw_dialog(zt_ctx *c, const char *title_icon, const char *title, const char *accent_fg,
-                   const char *const *body, int body_n, const char *footer);
-void   draw_cmd_popup(zt_ctx *c);
-void   draw_keybind_popup(zt_ctx *c);
-void   draw_settings_page(zt_ctx *c);
-void   draw_disconnect_popup(zt_ctx *c, int dots);
-void   draw_search_bar(zt_ctx *c);
-void   draw_rename_bar(zt_ctx *c);
-int    search_scrollback(zt_ctx *c, int dir);
+
+/* ── tui/dialog.c ──────────────────────────────────────────────────────── */
+void draw_dialog(zt_ctx *c, const char *title_icon, const char *title, const char *accent_fg,
+                 const char *const *body, int body_n, const char *footer);
+void draw_cmd_popup(zt_ctx *c);
+void draw_keybind_popup(zt_ctx *c);
+void draw_settings_page(zt_ctx *c);
+void draw_disconnect_popup(zt_ctx *c, int dots);
+void draw_search_bar(zt_ctx *c);
+void draw_rename_bar(zt_ctx *c);
+int  search_scrollback(zt_ctx *c, int dir);
 /* set_flash() moved to core.h (cross-cutting notification primitive). */
 
 /* ── tui/scrollback_view.c ─────────────────────────────────────────────── */

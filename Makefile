@@ -68,7 +68,8 @@ ZSHCOMPDIR  ?= $(PREFIX)/share/zsh/site-functions
 FISHCOMPDIR ?= $(PREFIX)/share/fish/vendor_completions.d
 
 .PHONY: all clean install uninstall debug release docs lint format format-check \
-        test bench modules help check fuzz coverage layering-check
+        test bench modules help check fuzz coverage layering-check \
+        theme-check
 
 # ── primary targets ──────────────────────────────────────────────────────────
 all: $(BIN)
@@ -189,6 +190,17 @@ layering-check:
 	if [ $$bad -eq 0 ]; then echo "✔ module layering: narrow includes, no up-layer externs"; \
 	else echo "layering check failed (INVARIANTS §8)"; exit 1; fi
 
+# zyterm's own colours live in src/core/theme.c and nowhere else: drawing code
+# names a role (INVARIANTS §6). Exempt: --help in main.c, and the pop-ups that
+# still carry their own palette.
+THEME_EXEMPT := core/theme.c main.c tui/dialog.c tui/fuzzy.c ext/bookmarks.c loop/reconnect.c
+theme-check:
+	@bad=$$(find $(SRC_DIR) -name '*.c' $(foreach f,$(THEME_EXEMPT),! -path '$(SRC_DIR)/$(f)') \
+	    -exec grep -nHE '(033|x1b|\\e)\[([0-9;]*;)?([349][0-7]|[34]8;[0-9;]*|10[0-7])(;[0-9;]*)?m' {} + \
+	    | grep -vE ':[0-9]+: *(/?\*|//)'); \
+	if [ -z "$$bad" ]; then echo "✔ theme: no colour escapes outside src/core/theme.c"; \
+	else echo "$$bad"; echo "theme check failed: use th(c, ZT_ROLE_…)"; exit 1; fi
+
 format:
 	@command -v clang-format >/dev/null \
 	    && find $(SRC_DIR) include -name '*.[ch]' -print0 | xargs -0 clang-format -i \
@@ -223,7 +235,7 @@ modules:
 	printf "  %-12s  %2d files  %5d LOC\n" "main.c" 1 \
 	    "$$(wc -l < $(SRC_DIR)/main.c)"
 
-check: lint layering-check
+check: lint layering-check theme-check
 	@$(MAKE) --no-print-directory all >/dev/null && echo "ok release build"
 
 help:

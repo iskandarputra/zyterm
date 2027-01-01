@@ -252,44 +252,32 @@ static int loop_timeout_ms(const zt_ctx *c) {
     return due >= 0 && due < ms ? due : ms;
 }
 
-/* Top-of-screen masthead. Reflects the live link state: a green "connected"
- * line normally, an amber "waiting for <device>" line when we booted with the
- * device absent (c->tui.disconnected). Brackets the write in DECRC/DECSC so it
- * lands in the saved-cursor region without disturbing the scroll position. */
+/* Two quiet lines at the top of a session: what we are attached to, and the keys
+ * worth knowing. Goes through the output buffer like everything else, so a --rec
+ * recording contains it (INVARIANTS §6). */
+static void draw_banner(zt_ctx *c, const char *verb, const char *object, const char *keys) {
+    char what[256], hint[96];
+    snprintf(hint, sizeof hint, "%s", keys);
+    clip_text(hint, c->tui.cols - 2);
+    snprintf(what, sizeof what, "%s %s", verb, object);
+    clip_text(what, c->tui.cols - 20);
+    ob_cstr("\0338"); /* DECRC … DECSC: lands in the output area */
+    ob_cstr(th(c, ZT_ROLE_STRONG));
+    ob_cstr(" zyterm " ZT_VERSION);
+    ob_cstr(th(c, ZT_ROLE_MUTED));
+    ob_cstr("  ");
+    ob_cstr(what);
+    ob_cstr("\r\n ");
+    ob_cstr(hint);
+    ob_cstr("\033[0m\r\n\r\n\0337");
+}
+
 static void draw_masthead(zt_ctx *c) {
-    char banner[512];
-    int  bn;
-    if (c->tui.disconnected) {
-        bn = snprintf(banner, sizeof banner,
-                      "\0338\033[38;5;60m\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\033[0m "
-                      "\033[1;38;5;111mzyterm " ZT_VERSION "\033[0m "
-                      "\033[38;5;60m\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\033[0m\r\n"
-                      "    \033[38;5;208m\xe2\x97\x8c\033[0m "
-                      "\033[38;5;252mwaiting for "
-                      "\033[1;38;5;220m%s\033[0;38;5;252m @ "
-                      "\033[1;38;5;80m%u\033[0;38;5;252m baud \xe2\x80\xa6\033[0m\r\n"
-                      "    \033[38;5;60m\xe2\x94\x94\033[0m "
-                      "\033[38;5;245mCtrl+A x \xe2\x86\x92 quit  "
-                      "\xc2\xb7  Ctrl+A r \xe2\x86\x92 retry now\033[0m\r\n\0337",
-                      c->serial.device, c->serial.baud);
-    } else {
-        bn = snprintf(banner, sizeof banner,
-                      "\0338\033[38;5;60m\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\033[0m "
-                      "\033[1;38;5;111mzyterm " ZT_VERSION "\033[0m "
-                      "\033[38;5;60m\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\033[0m\r\n"
-                      "    \033[38;5;114m\xe2\x97\x8f\033[0m "
-                      "\033[38;5;252mconnected to "
-                      "\033[1;38;5;183m%s\033[0;38;5;252m @ "
-                      "\033[1;38;5;80m%u\033[0;38;5;252m baud\033[0m\r\n"
-                      "    \033[38;5;60m\xe2\x94\x94\033[0m "
-                      "\033[38;5;245mCtrl+A \xe2\x86\x92 menu  "
-                      "\xc2\xb7  Ctrl+A ? \xe2\x86\x92 help  "
-                      "\xc2\xb7  drag \xe2\x86\x92 select+copy\033[0m\r\n\0337",
-                      c->serial.device, c->serial.baud);
-    }
-    /* snprintf reports the untruncated length (long device path): clamp. */
-    if (bn >= (int)sizeof banner) bn = (int)sizeof banner - 1;
-    if (bn > 0) (void)zt_write_all(STDOUT_FILENO, banner, (size_t)bn);
+    if (c->tui.disconnected)
+        draw_banner(c, "waiting for", c->serial.device, "ctrl+a r retry now   ctrl+a x quit");
+    else
+        draw_banner(c, "connected to", c->serial.device,
+                    "ctrl+a commands   ctrl+a ? all keys   drag to copy");
 }
 
 int run_interactive(zt_ctx *c) {
@@ -331,6 +319,7 @@ int run_interactive(zt_ctx *c) {
      * selection (no app-level wheel/scrollbar drag, no OSC 52 copy). */
     (void)zt_write_cstr(STDOUT_FILENO, "\033[?1049h\033[?1000h\033[?1002h\033[?1006h"
                                        "\033[?25h\033[?12l\033[2 q");
+    now(&c->core.t_start); /* before the first frame, which shows the uptime */
     zt_g_ui_active        = true;
     c->tui.mouse_tracking = true;
     apply_layout(c);
@@ -340,7 +329,6 @@ int run_interactive(zt_ctx *c) {
     draw_input(c);
     ob_flush();
 
-    now(&c->core.t_start);
     c->core.t_last_hud   = c->core.t_start;
     c->core.t_last_paint = c->core.t_start;
     c->tui.ui_dirty      = false;
@@ -523,27 +511,16 @@ int run_replay(zt_ctx *c) {
      * work without involving the host terminal. */
     (void)zt_write_cstr(STDOUT_FILENO, "\033[?1049h\033[?1000h\033[?1002h\033[?1006h"
                                        "\033[?25h\033[?12l\033[2 q");
+    now(&c->core.t_start); /* before the first frame, which shows the uptime */
     zt_g_ui_active        = true;
     c->tui.mouse_tracking = true;
     apply_layout(c);
 
-    char banner[512];
-    int  bn = snprintf(banner, sizeof banner,
-                       "\0338\033[38;5;60m\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\033[0m "
-                        "\033[1;38;5;111mzyterm " ZT_VERSION "\033[0m "
-                        "\033[38;5;235m\033[48;5;220m \033[1;30mREPLAY\033[22m \033[0m "
-                        "\033[38;5;252m%s\033[0m\r\n"
-                        "    \033[38;5;60m\xe2\x94\x94\033[0m "
-                        "\033[38;5;245mCtrl+A x to exit\033[0m\r\n\0337",
-                       c->core.replay_path);
-    /* snprintf reports the untruncated length (long device path): clamp. */
-    if (bn >= (int)sizeof banner) bn = (int)sizeof banner - 1;
-    if (bn > 0) (void)zt_write_all(STDOUT_FILENO, banner, (size_t)bn);
+    draw_banner(c, "replaying", c->core.replay_path, "ctrl+a x quit");
     draw_hud(c);
     draw_input(c);
     ob_flush();
 
-    now(&c->core.t_start);
     c->core.t_last_hud   = c->core.t_start;
     c->core.t_last_paint = c->core.t_start;
     /* Pace: speed 1.0 ≈ 100 us per byte (~10 kB/s, a 115200-baud line); 0 means

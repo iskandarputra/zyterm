@@ -31,8 +31,8 @@ bool pager_handle(zt_ctx *c, unsigned char k) {
         c->tui.pager_mode = false;
         leave_scroll(c);
         return true;
-    case ' ': scroll_up(c, c->tui.rows - 3); return true;
-    case 'b': scroll_down(c, c->tui.rows - 3); return true;
+    case ' ': scroll_up(c, zt_body_rows(c) - 1); return true;
+    case 'b': scroll_down(c, zt_body_rows(c) - 1); return true;
     case 'j': scroll_up(c, 1); return true;
     case 'k': scroll_down(c, 1); return true;
     case 'g':

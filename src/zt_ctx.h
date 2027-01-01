@@ -115,6 +115,29 @@ typedef enum {
     ZT_CRC__COUNT
 } zt_crc_mode;
 
+/** What a piece of UI text means. Drawing code names one of these and theme.c
+ *  decides how it looks (INVARIANTS §6). */
+typedef enum {
+    ZT_ROLE_TEXT = 0, /**< The terminal's own foreground.                       */
+    ZT_ROLE_STRONG,   /**< Names and titles.                                    */
+    ZT_ROLE_MUTED,    /**< Labels, timestamps, hints.                           */
+    ZT_ROLE_FAINT,    /**< Rules and borders only, too low-contrast for words.  */
+    ZT_ROLE_ACCENT,   /**< Keys, prompt, sparkline.                             */
+    ZT_ROLE_OK,
+    ZT_ROLE_WARN,
+    ZT_ROLE_ERR,
+    ZT_ROLE__COUNT
+} zt_role;
+
+/** Colours the terminal can show. */
+typedef enum {
+    ZT_DEPTH_256 = 0, /**< Default: safe nearly everywhere.                     */
+    ZT_DEPTH_TRUE,
+    ZT_DEPTH_16,
+    ZT_DEPTH_NONE, /**< Bold, dim and reverse only.                          */
+    ZT_DEPTH__COUNT
+} zt_depth;
+
 /** @brief Log file format. */
 typedef enum {
     ZT_LOG_TEXT = 0, /**< Line-prefixed human-readable (default).                */
@@ -320,8 +343,10 @@ typedef struct zt_ctx {
         int  sel_end_col;     /**< 1-based codepoint col of current cursor.*/
 
         /* scrollback view state */
-        int  sb_offset; /**< 0 = live view, >0 = scrolled back.       */
-        bool sb_redraw; /**< Deferred scrollback repaint pending.      */
+        int      sb_offset; /**< 0 = live view, >0 = scrolled back.       */
+        bool     sb_redraw; /**< Deferred scrollback repaint pending.      */
+
+        zt_depth depth; /**< Colours this terminal can show (theme.c). */
 
         /* Tier 1 — throughput sparkline */
         uint64_t rx_bps_hist[ZT_SPARK_HIST];
@@ -515,5 +540,20 @@ typedef struct zt_ctx {
         void (*rx_frame_end)(struct zt_ctx *c);
     } core;
 } zt_ctx;
+
+/* Screen geometry. Row 1 is the status bar, then a thin rule when there is room
+ * for one, then the output, then the input bar on the last row. Everything that
+ * maps between rows and lines must use these two. */
+#define ZT_RULE_MIN_ROWS 12
+
+/** First (1-based) screen row of the output area. */
+static inline int zt_body_top(const zt_ctx *c) {
+    return c->tui.rows >= ZT_RULE_MIN_ROWS ? 3 : 2;
+}
+/** Number of rows in the output area, at least 1. */
+static inline int zt_body_rows(const zt_ctx *c) {
+    int n = c->tui.rows - zt_body_top(c);
+    return n > 0 ? n : 1;
+}
 
 #endif /* ZYTERM_ZT_CTX_H */

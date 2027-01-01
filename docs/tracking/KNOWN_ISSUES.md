@@ -41,6 +41,17 @@ HOW TO ADD A DEFECT
 
 ## Resolved
 
+### 2027-01 wave — interface redesign (ZT-080 …)
+
+Found while redesigning the interface. Regression tests: `tests/unit/test_ui.c`.
+
+| ID | Sev | Area | Resolution |
+|----|-----|------|------------|
+| ZT-080 | 🟠 | tui | **Fixed** — The two halves of the status bar overwrote each other below about 90 columns, and the overflow wrapped onto the output. Items now have priorities and are dropped or shortened until they fit. `src/tui/hud.c`. |
+| ZT-081 | 🟠 | dead feature | **Fixed** — The sparkline and the dropped-byte count were documented as part of the status bar, but nothing drew them. `src/tui/hud.c`. |
+| ZT-082 | ⚪ | output path | **Fixed** — The start-up message bypassed the output buffer (INVARIANTS §6), so `--rec` missed it. The first frame also computed the uptime from an unset start time. `src/loop/runtime.c`. |
+| ZT-083 | 🟠 | tui | **Fixed** — The next repaint drew the normal input bar over the search and rename prompts, hiding what was typed. `src/tui/hud.c`. |
+
 ### 2026-12 wave — full source audit (ZT-051 … ZT-077)
 
 Every source file was re-read. Regression tests: `tests/unit/test_regressions.c` and
@@ -181,4 +192,4 @@ don't-regress rule in [INVARIANTS.md](../invariants/INVARIANTS.md):
 - **F — Advertised-but-dead code** (ZT-008, ZT-019, ZT-023): the fuzzy finder is wired and bounded;
   the OSC 8 rewrite + its inert toggle were removed (2026-07-04) → [STATUS.md](STATUS.md).
 
-_Last updated: 2026-12-31 — ZT-051 … ZT-077 fixed; ZT-078 and ZT-079 open._
+_Last updated: 2027-01-01 — ZT-080 … ZT-083 fixed; ZT-078 and ZT-079 open._

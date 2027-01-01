@@ -46,7 +46,7 @@ void bookmark_remove(zt_ctx *c, int idx) {
 
 int bookmark_goto(zt_ctx *c, int idx) {
     if (!c || idx < 0 || idx >= c->log.bookmark_count) return -1;
-    int max = c->log.sb_count - (c->tui.rows > 3 ? c->tui.rows - 2 : 1);
+    int max = c->log.sb_count - zt_body_rows(c);
     int off = c->log.bookmarks[idx];
     if (off > max) off = max; /* aged out of the ring: oldest line we still have */
     c->tui.sb_offset = off > 0 ? off : 0;

@@ -1138,27 +1138,6 @@ static void test_session_lifecycle(void) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 24. Zephyr color (pure)                                            */
-/* ------------------------------------------------------------------ */
-static void test_zephyr_color(void) {
-    SECTION("zephyr_color");
-    const char *r;
-
-    r = zephyr_color((const unsigned char *)"<err> something", 15);
-    ASSERT(r != NULL, "zephyr_color <err> non-null");
-
-    r = zephyr_color((const unsigned char *)"<wrn> something", 15);
-    ASSERT(r != NULL, "zephyr_color <wrn> non-null");
-
-    r = zephyr_color((const unsigned char *)"<dbg> something", 15);
-    ASSERT(r != NULL, "zephyr_color <dbg> non-null");
-
-    r = zephyr_color((const unsigned char *)"plain text", 10);
-    /* may return NULL or empty for plain */
-    ASSERT(true, "zephyr_color plain doesn't crash");
-}
-
-/* ------------------------------------------------------------------ */
 /* 25. set_flash (pure + clock)                                       */
 /* ------------------------------------------------------------------ */
 static void test_flash(void) {
@@ -1710,7 +1689,6 @@ int main(void) {
     test_macros();
     test_ui_helpers();
     test_modem_str();
-    test_zephyr_color();
     test_flash();
     test_eol();
     test_port_discover();

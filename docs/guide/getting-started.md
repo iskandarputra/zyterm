@@ -63,16 +63,22 @@ for TCP with Telnet IAC handling.
 When the link opens, zyterm switches to the alternate screen and prints a short
 banner naming the device and baud, then drops you into the live session.
 
-## Reading the HUD
+## Reading the screen
 
 The screen is split into three zones:
 
-- A **status line** at the top showing the device, baud, byte counters, and the
-  state of toggles like logging, hex mode, and timestamps.
+- A **status bar** at the top, with a thin line under it. On the left: the device
+  (● connected, ○ not), speed and format, a small graph of the last four seconds
+  of traffic, the current rate, and totals. On the right: short messages, then
+  anything that needs attention (`LINK LOST`, `PAUSED`, `dropped 2.0K`), then
+  active modes (`LOG`, `HEX`, `ECHO`, `TIME`, `SCROLL 42%`) and the uptime.
 - A large **scrollback body** in the middle where received bytes land.
 - An **input bar** at the bottom — the line you're composing before you send it.
 
-The HUD repaints at roughly 60 fps and is rate-capped so a board spewing boot
+On a narrow terminal the least important items disappear first; the device name
+and anything that needs attention stay. Terminals under 12 rows skip the thin line.
+
+The status bar repaints at roughly 60 fps and is rate-capped so a board spewing boot
 logs at high baud doesn't make the input bar stutter (`src/loop/runtime.c:241`).
 Incoming bytes still hit scrollback and the log immediately; only the redraw is
 coalesced.

@@ -169,7 +169,9 @@ __attribute__((format(printf, 2, 3))) void log_notice(zt_ctx *c, const char *fmt
         fprintf(stderr, "zyterm: %s\n", b);
         return;
     }
-    ob_cstr("\0338\033[38;5;60m\xe2\x94\x82\033[0m \033[38;5;245m");
+    ob_cstr("\0338");
+    ob_cstr(th(c, ZT_ROLE_MUTED));
+    ob_cstr("\xc2\xb7 "); /* · */
     ob_write(b, (size_t)n);
     ob_cstr("\033[0m\r\n\0337");
     c->tui.ui_dirty = true;

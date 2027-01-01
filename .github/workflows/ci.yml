@@ -55,6 +55,11 @@ jobs:
         # -Werror=implicit-function-declaration in the build below.
         run: make layering-check
 
+      - name: Theme check
+        if: matrix.sanitizer == 'none' && matrix.cc == 'gcc'
+        timeout-minutes: 2
+        run: make theme-check
+
       - name: Build (release)
         if: matrix.sanitizer == 'none'
         timeout-minutes: 5

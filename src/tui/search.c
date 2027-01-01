@@ -36,8 +36,7 @@
  * again (ZT-071). Returns 1 on hit (sb_offset updated), 0 on miss. */
 int search_scrollback(zt_ctx *c, int dir) {
     if (c->tui.search_len == 0 || c->log.sb_count == 0) return 0;
-    int vis = c->tui.rows - 2;
-    if (vis < 1) vis = 1;
+    int vis    = zt_body_rows(c);
     int maxoff = c->log.sb_count - 1;
     int start  = c->tui.search_line > 0 ? c->tui.search_line - 1 + dir : c->tui.sb_offset;
     for (int off = start; off >= 0 && off <= maxoff; off += dir) {
@@ -65,8 +64,9 @@ void draw_search_bar(zt_ctx *c) {
     char head[32];
     int  hn = snprintf(head, sizeof head, "\033[%d;1H\033[2K", c->tui.rows);
     if (hn > 0) ob_write(head, (size_t)hn);
-    ob_cstr("\033[38;5;178m\xe2\x96\x8e\033[1;38;5;214m SEARCH \033[0m ");
-    ob_cstr("\033[1;38;5;252m");
+    ob_cstr(" ");
+    ob_cstr(th(c, ZT_ROLE_ACCENT));
+    ob_cstr("search \xe2\x80\xba\033[0m ");
     ob_write(c->tui.search_buf, c->tui.search_len);
     ob_cstr("\033[0m\033[?25h");
     ob_flush();
@@ -79,14 +79,14 @@ void draw_rename_bar(zt_ctx *c) {
     char head[32];
     int  hn = snprintf(head, sizeof head, "\033[%d;1H\033[2K", c->tui.rows);
     if (hn > 0) ob_write(head, (size_t)hn);
-    ob_cstr("\033[38;5;172m\xe2\x96\x8e\033[1;38;5;178m RENAME \033[0m ");
+    ob_cstr(" ");
+    ob_cstr(th(c, ZT_ROLE_ACCENT));
+    ob_cstr("rename \xe2\x80\xba\033[0m ");
     if (c->tui.rename_len == 0 && c->log.path) {
-        ob_cstr("\033[2;38;5;243m");
+        ob_cstr(th(c, ZT_ROLE_MUTED));
         ob_cstr(c->log.path);
-        ob_cstr("\033[0m \033[38;5;239m\xe2\x80\xa2\033[38;5;243m type new name, Esc to "
-                "cancel\033[0m");
+        ob_cstr("  type a new name, esc to cancel\033[0m");
     } else {
-        ob_cstr("\033[1;38;5;252m");
         ob_write(c->tui.rename_buf, c->tui.rename_len);
         ob_cstr("\033[0m");
     }

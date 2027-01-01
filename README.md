@@ -33,7 +33,7 @@ What you get:
 
 - **An input bar the device can't scroll over** — ANSI scroll regions split HUD, output and prompt into three zones. `--threaded` adds an optional reader draining into a lock-free ring, for rates the main loop can't keep up with.
 - **Scrollback search** — `Ctrl+A` then `/`. Case-sensitive substring, not regex; `screen` is better at this specific job.
-- **Live HUD** — Baud, parity, throughput and a sparkline. SPSC ring drops are counted here rather than swallowed.
+- **Live status bar** — Device, speed, throughput and a sparkline. Bytes lost by the `--threaded` reader are counted here rather than swallowed. On a narrow terminal the least important items make room.
 - **Survives USB unplug** — Scrollback, search and copy keep working while the link is down. Reconnect restores the live tail without moving your view.
 - **Single C binary** — libc is the only runtime dependency. Linux is the supported and CI-tested target (termios2 custom baud, inotify config reload, `/sys/class/tty` USB discovery); it may build on other Unixes but no binaries ship for them.
 
@@ -48,9 +48,9 @@ named. The rows zyterm **loses** are listed first.
 | Terminal emulation (ANSI / VT100)            |      ✓       |      —      |      ✓      |    —    |      —       |
 | Case-insensitive scrollback search           |      ✓       |      —      |      ✓      |    —    |      —       |
 | A scripting language for automation          |      ✓       |      ·      |      —      |    ✓    |      ·       |
+| File transfer without external tools         |      —       |      —      |      —      |    ✓    |      —       |
 | Scrollback search, built in                  |      ✓       |      —      |      ✓      |    —    |      ✓       |
 | Detach and reattach a session                |      —       |      —      |      ✓      |    —    |      ✓       |
-| File transfer without external tools         |      —       |      —      |      —      |    ✓    |      ✓       |
 | Reconnects when the device drops             |      —       |      —      |      —      |    ✓    |      ✓       |
 | Line timestamps in logs                      |      —       |      —      |      —      |    ✓    |      ✓       |
 | Live throughput HUD with sparkline           |      ·       |      —      |      —      |    ·    |      ✓       |
