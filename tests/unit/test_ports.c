@@ -73,6 +73,110 @@ static void adapter(const char *tty, const char *socket, const char *iface, cons
     }
 }
 
+static zt_ctx *new_ctx(const char *dev, const char *port) {
+    zt_ctx *c = calloc(1, sizeof *c);
+    char    path[128];
+    snprintf(path, sizeof path, "%s/%s", dev, port);
+    c->serial.device       = strdup(path);
+    c->serial.baud         = 115200;
+    c->serial.data_bits    = 8;
+    c->serial.parity       = 'n';
+    c->serial.stop_bits    = 1;
+    c->core.reconnect      = true;
+    c->proto.osc52_enabled = true;
+    c->ext.base_osc52      = true;
+    c->ext.settings_auto   = true;
+    return c;
+}
+static void drop_ctx(zt_ctx *c) {
+    free((void *)c->serial.device);
+    for (int i = 0; i < c->log.watch_count; i++)
+        free(c->log.watch[i]);
+    for (int i = 0; i < ZT_MACRO_COUNT; i++)
+        free(c->ext.macros[i]);
+    free(c);
+}
+
+/* Save for one adapter, and see who gets it back. */
+static void test_settings(const char *dev) {
+    char home[64], file[200];
+    snprintf(home, sizeof home, "%s/cfg", g_dir);
+    setenv("XDG_CONFIG_HOME", home, 1);
+
+    zt_ctx *c = new_ctx(dev, "ttyUSB9");
+    ASSERT(!settings_load(c), "nothing saved yet");
+    c->serial.baud     = 921600;
+    c->proto.show_ts   = true;
+    c->log.watch[0]    = strdup("ERROR");
+    c->log.watch_count = 1;
+    c->ext.macros[1]   = strdup("reboot\\r");
+    settings_save(c);
+    ASSERT(!strcmp(c->ext.settings_file, "10c4-ea60-0001.conf"), c->tui.flash);
+    drop_ctx(c);
+
+    c = new_ctx(dev, "ttyUSB9");
+    ASSERT(settings_load(c) && c->serial.baud == 921600 && c->proto.show_ts, "back again");
+    ASSERT(c->log.watch_count == 1 && c->ext.macros[1], "watches and macros too");
+    ASSERT(!settings_load(c), "only once");
+    drop_ctx(c);
+
+    c = new_ctx(dev, "ttyUSB10");
+    ASSERT(!settings_load(c) && c->serial.baud == 115200, "another adapter gets nothing");
+    settings_save(c);
+    ASSERT(strstr(c->tui.flash, "USB socket") != NULL, "says how a CH340 is recognised");
+    drop_ctx(c);
+
+    /* Flags win, and --watch adds. */
+    c                  = new_ctx(dev, "ttyUSB9");
+    c->serial.baud     = 9600;
+    c->log.watch[0]    = strdup("WARN");
+    c->log.watch_count = c->ext.cli_watches = 1;
+    profile_fix_key(c, "baud");
+    ASSERT(settings_load(c) && c->serial.baud == 9600 && c->proto.show_ts, "a flag wins");
+    ASSERT(c->log.watch_count == 2, "both watches");
+    drop_ctx(c);
+
+    /* config.conf is for every port and can't choose one; the adapter beats it. */
+    put("cfg/zyterm/config.conf",
+        "device = /dev/null\nbaud = 57600\ntheme = light\necho = true\n"
+        "log_format = candump\n");
+    c = new_ctx(dev, "ttyUSB9");
+    settings_load_defaults(c);
+    c->ext.base_theme = c->tui.theme;
+    ASSERT(c->serial.baud == 57600 && c->tui.theme == ZT_THEME_LIGHT, "defaults");
+    ASSERT(strcmp(c->serial.device, "/dev/null") != 0, "no port from config.conf");
+    ASSERT(c->log.format == ZT_LOG_TEXT, "candump without --can would stop the start");
+    ASSERT(settings_load(c) && c->serial.baud == 921600 && !c->proto.local_echo, "order");
+    settings_save(c);
+    drop_ctx(c);
+    sh("! grep -q -e '^theme' -e '^device ' cfg/zyterm/devices/10c4-ea60-0001.conf");
+
+    /* What a person wrote stays. */
+    sh("printf '# my note\\nfuture_key = 7\\n' >> cfg/zyterm/devices/10c4-ea60-0001.conf");
+    c = new_ctx(dev, "ttyUSB9");
+    settings_load(c);
+    settings_save(c);
+    settings_save(c);
+    sh("test $(grep -c -e '# my note' -e 'future_key = 7' "
+       "cfg/zyterm/devices/10c4-ea60-0001.conf) = 2");
+    sh("test $(grep -c '^baud = ' cfg/zyterm/devices/10c4-ea60-0001.conf) = 1");
+
+    /* With --profile, that is the file to save in; it doesn't get tied to this port. */
+    put("cfg/zyterm/lab.conf", "baud = 300\n");
+    c->ext.profile_name = "lab";
+    settings_save(c);
+    sh("grep -q 'baud = 921600' cfg/zyterm/lab.conf && ! grep -q '^device ' "
+       "cfg/zyterm/lab.conf");
+    snprintf(file, sizeof file, "%s/gone", dev);
+    free((void *)c->serial.device);
+    c->serial.device    = strdup(file);
+    c->ext.profile_name = NULL;
+    settings_save(c);
+    ASSERT(!strncmp(c->tui.flash, "not saved", 9), "says so when it can't");
+    drop_ctx(c);
+    unsetenv("XDG_CONFIG_HOME");
+}
+
 static void test_list(void) {
     sh("mkdir -p dev class devices");
     /* A CH340 has no serial number, a CP2102 often has the same one as the next. */
@@ -127,12 +231,32 @@ static void test_list(void) {
 
     /* A link to a port, as in /dev/serial/by-id, is described like the port. */
     sh("ln -s ttyUSB0 dev/by-id-ftdi");
-    char link[96];
+    char link[160];
     snprintf(link, sizeof link, "%s/by-id-ftdi", dev);
     port_describe(link, &p[0]);
     ASSERT(!strcmp(p[0].path, link) && !strcmp(p[0].serial, "FT1"), "link");
     port_describe("/nowhere/at/all", &p[0]);
     ASSERT(p[0].vid == 0 && !p[0].usable, "a path that does not exist");
+
+    /* What each one is called in the settings folder. */
+    char id[200];
+    bool sock;
+#define ID(name)                                                                               \
+    (snprintf(link, sizeof link, "%s/%s", dev, name), settings_id(link, id, sizeof id, &sock))
+    ASSERT(ID("ttyUSB9") && !strcmp(id, "10c4-ea60-0001") && !sock, id);
+    ASSERT(ID("ttyUSB10") && !strcmp(id, "1a86-7523-at-1-4") && sock, id);
+    ASSERT(ID("ttyUSB0") && !strcmp(id, "0403-6010-FT1"), id);
+    ASSERT(ID("ttyUSB1") && !strcmp(id, "0403-6010-FT1-if1"), id);
+    ASSERT(ID("by-id-ftdi") && !strcmp(id, "0403-6010-FT1"), id);
+    ASSERT(ID("ttyACM0") && !strchr(id, '/') && !strncmp(id, "dead-beef-", 10), id);
+    ASSERT(!ID("ttyS0"), "a path outside /dev");
+#undef ID
+    ASSERT(!settings_id("/dev/pts/0", id, sizeof id, &sock), "a pseudo-terminal");
+    ASSERT(!settings_id("/dev/ttyUSB77", id, sizeof id, &sock), "an unplugged adapter");
+    ASSERT(!settings_id("/dev/../etc/passwd", id, sizeof id, &sock), "another folder");
+    ASSERT(settings_id("/dev/null", id, sizeof id, &sock) && !strcmp(id, "null"), id);
+    ASSERT(settings_id("tcp://../../x:23", id, sizeof id, &sock) && !strchr(id, '/'), id);
+    test_settings(dev);
 
     ASSERT(port_list(p, 2) == 2, "a full list stops");
     ASSERT(port_match_vid_pid(link, 0, 0) == 1, "matching still works");

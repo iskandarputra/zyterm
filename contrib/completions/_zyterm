@@ -19,6 +19,7 @@ _zyterm() {
         '--rs485=-[RS-485 mode]::options:(rts-on-send rts-after-send rx-during-tx delay-before= delay-after=)'
         '--reconnect[reopen on hang-up (default)]'
         '--no-reconnect[exit on hang-up]'
+        '--no-config[ignore config.conf and saved settings]'
         '--list[print the serial ports and exit]'
         '--no-lock[open a port another program has locked]'
         '--port-glob[find the device by pattern on each reconnect]:port-glob:(/dev/ttyUSB\* /dev/ttyACM\* /dev/serial/by-id/\*)'

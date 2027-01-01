@@ -99,6 +99,7 @@ still work for sequential history recall.
 |-----|--------|
 | `Left` / `Right` arrow | Previous / next page (`input.c:483`) |
 | `Tab` | Next page (`input.c:496`) |
+| `s` | Save the settings for this port; they load by themselves next time. With `--profile`, save in the profile |
 | `Esc` / `q` / `Q` | Close the menu (`input.c:477`) |
 
 Each page binds letter keys to toggles. Keys are case-insensitive. A row without a letter is

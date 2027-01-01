@@ -262,6 +262,9 @@ static void usage(const char *a0) {
     help_cont(fp, tty, "reloads when the file is edited");
     help_row(fp, tty, NULL, "--profile-save", "<name>",
              "snapshot current settings to that profile and exit");
+    help_row(fp, tty, NULL, "--no-config", "",
+             "ignore config.conf and the settings saved for this port");
+    help_cont(fp, tty, "save them with Ctrl+A o, then s");
     fputc('\n', fp);
 
     /* Event hooks */
@@ -487,6 +490,7 @@ int zyterm_main(int argc, char **argv) {
         OPT_ATTACH,
         OPT_PROFILE,
         OPT_PROFILE_SAVE,
+        OPT_NO_CONFIG,
         OPT_OSC52,
         OPT_NO_OSC52,
         OPT_NO_SGR,
@@ -556,6 +560,7 @@ int zyterm_main(int argc, char **argv) {
         {"attach", required_argument, NULL, OPT_ATTACH},
         {"profile", required_argument, NULL, OPT_PROFILE},
         {"profile-save", required_argument, NULL, OPT_PROFILE_SAVE},
+        {"no-config", no_argument, NULL, OPT_NO_CONFIG},
         {"osc52", no_argument, NULL, OPT_OSC52},
         {"no-osc52", no_argument, NULL, OPT_NO_OSC52},
         {"no-sgr", no_argument, NULL, OPT_NO_SGR},
@@ -578,6 +583,42 @@ int zyterm_main(int argc, char **argv) {
         {0, 0, 0, 0},
     };
 
+    /* What a flag sets, no settings file changes, in whatever order they come. */
+    static const struct {
+        int         opt;
+        const char *key;
+    } fixes[] = {
+        {'b', "baud"},
+        {OPT_AUTOBAUD, "baud"},
+        {OPT_DATA, "data_bits"},
+        {OPT_PARITY, "parity"},
+        {OPT_STOP, "stop_bits"},
+        {OPT_FLOW, "flow"},
+        {OPT_RECONNECT, "reconnect"},
+        {OPT_NO_RECONNECT, "reconnect"},
+        {OPT_OSC52, "osc52"},
+        {OPT_NO_OSC52, "osc52"},
+        {OPT_FRAME, "frame"},
+        {OPT_CAN, "frame"},
+        {OPT_ITM, "frame"},
+        {OPT_CRC, "crc"},
+        {OPT_LOG_FORMAT, "log_format"},
+        {OPT_MAP_OUT, "map_out"},
+        {OPT_MAP_IN, "map_in"},
+        {OPT_THEME, "theme"},
+        {OPT_WATCH_BEEP, "watch_beep"},
+        {'e', "echo"},
+        {'x', "hex"},
+        {OPT_TS, "timestamps"},
+        {OPT_NOCOLOR, "level_colors"},
+        {OPT_NO_SGR, "device_colors"},
+        {OPT_MUTE_DBG, "hide_dbg"},
+        {OPT_MUTE_INF, "hide_inf"},
+        {OPT_TX_TS, "tx_timestamps"},
+    };
+    const char   *profiles[8];
+    int           n_profiles        = 0;
+    bool          no_config         = false;
     const char   *log_path          = NULL;
     const char   *profile_save_name = NULL;
     const char   *attach_name       = NULL;
@@ -589,6 +630,8 @@ int zyterm_main(int argc, char **argv) {
     zt_xfer_proto xfer_proto = ZT_XFER_YMODEM;
     int           opt;
     while ((opt = getopt_long(argc, argv, "b:l:xehV", lo, NULL)) != -1) {
+        for (size_t i = 0; i < sizeof fixes / sizeof fixes[0]; i++)
+            if (fixes[i].opt == opt) profile_fix_key(&c, fixes[i].key);
         switch (opt) {
         case 'b': c.serial.baud = parse_baud(optarg); break;
         case 'l': log_path = optarg; break;
@@ -683,6 +726,9 @@ int zyterm_main(int argc, char **argv) {
                 zt_die("zyterm: --macro F<n>: n must be 1..%d", ZT_MACRO_COUNT);
             free(c.ext.macros[n - 1]);
             c.ext.macros[n - 1] = strdup(eq + 1);
+            char key[16];
+            snprintf(key, sizeof key, "macro%d", n);
+            profile_fix_key(&c, key);
             break;
         }
         case OPT_FRAME: {
@@ -788,9 +834,11 @@ int zyterm_main(int argc, char **argv) {
             return rc;
         }
         case OPT_PROFILE:
-            if (profile_load(&c, optarg) != 0)
-                zt_warn("zyterm: --profile %s: %s", optarg, strerror(errno));
-            c.ext.profile_name = optarg;
+            /* Loaded after the flags are known, which are stronger. */
+            if (n_profiles == (int)(sizeof profiles / sizeof profiles[0]))
+                zt_die("zyterm: too many --profile");
+            profiles[n_profiles++] = optarg;
+            c.ext.profile_name     = optarg;
             break;
         case OPT_PROFILE_SAVE:
             /* Snapshot every CLI-supplied setting AFTER the parse loop
@@ -798,6 +846,7 @@ int zyterm_main(int argc, char **argv) {
              * captured) and exit before opening the serial device. */
             profile_save_name = optarg;
             break;
+        case OPT_NO_CONFIG: no_config = true; break;
         case OPT_OSC52: c.proto.osc52_enabled = true; break;
         case OPT_NO_OSC52: c.proto.osc52_enabled = false; break;
         case OPT_NO_SGR: c.proto.sgr_passthrough = false; break;
@@ -873,6 +922,17 @@ int zyterm_main(int argc, char **argv) {
         cleanup_ctx(&c);
         return rc == 0 ? 0 : 1;
     }
+    /* Weakest first: defaults for every port, then the profile. A saved profile holds
+     * only what was asked for. */
+    c.ext.cli_watches = c.log.watch_count;
+    if (!no_config && !profile_save_name) settings_load_defaults(&c);
+    for (int i = 0; i < n_profiles; i++)
+        if (profile_load(&c, profiles[i]) != 0)
+            zt_warn("zyterm: --profile %s: %s", profiles[i], strerror(errno));
+    c.ext.base_theme    = c.tui.theme;
+    c.ext.base_osc52    = c.proto.osc52_enabled;
+    c.ext.settings_auto = !no_config && n_profiles == 0;
+
     if (headless && !c.net.session_name) zt_die("zyterm: --headless needs --detach NAME");
 
     if (send_path && receive_path) zt_die("zyterm: use either --send or --receive");
@@ -971,7 +1031,9 @@ int zyterm_main(int argc, char **argv) {
         free((void *)c.serial.device);
         c.serial.device = strdup(argv[optind]);
         if (!c.serial.device) zt_die("zyterm: out of memory (device)");
+        profile_fix_key(&c, "device"); /* not for a reload of the profile to change */
     }
+    if (settings_load(&c)) log_notice(&c, "using your saved settings: %s", c.ext.settings_file);
 
     if (log_path) {
         c.log.path = log_path;

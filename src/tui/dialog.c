@@ -300,6 +300,10 @@ void draw_settings_page(zt_ctx *c) {
                                   : "none");
         ROW("g", "frame mode", framing_name(c->proto.mode));
         ROW("h", "CRC", crc_name(c->proto.crc_mode));
+        ROW(NULL, "saved settings",
+            c->ext.settings_file[0] ? c->ext.settings_file
+            : c->ext.profile_name   ? c->ext.profile_name
+                                    : "none");
         break;
     case 1:
         ROW("a", "colour log levels", on_off(c->proto.color_on));
@@ -344,7 +348,7 @@ void draw_settings_page(zt_ctx *c) {
     snprintf(title, sizeof title, "settings   %s   %d of %d", titles[pg], pg + 1, pages);
     c->tui.dialog_page = 0;
     draw_dialog(c, title, rows, n, 1, 46,
-                "letter change   \xe2\x86\x90 \xe2\x86\x92 page   esc close");
+                "letter change   \xe2\x86\x90 \xe2\x86\x92 page   s save   esc close");
     ob_flush();
 }
 

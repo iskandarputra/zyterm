@@ -572,8 +572,15 @@ typedef struct zt_ctx {
 
         /* config hot-reload (--profile + inotify); see ext/profile_watch.c */
         const char *profile_name;
-        int         profile_inotify_fd;
-        int         profile_inotify_wd;
+        /* Settings that load by themselves; see ext/profile.c */
+        bool               settings_auto;      /**< Off with --no-config or --profile. */
+        char               settings_file[200]; /**< The file in use, or "".            */
+        unsigned long long fixed_keys;         /**< Keys set by a flag.                */
+        int                cli_watches;        /**< The first ones come from --watch.  */
+        zt_theme           base_theme;         /**< What every port gets.              */
+        bool               base_osc52;
+        int                profile_inotify_fd;
+        int                profile_inotify_wd;
         /* Pending reload: set by an inotify event, run once the file is quiet. */
         char            profile_basename[256];
         struct timespec profile_event_at;
