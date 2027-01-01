@@ -69,7 +69,7 @@ FISHCOMPDIR ?= $(PREFIX)/share/fish/vendor_completions.d
 
 .PHONY: all clean install uninstall debug release docs lint format format-check \
         test bench modules help check fuzz coverage layering-check \
-        theme-check
+        theme-check flags-check
 
 # ── primary targets ──────────────────────────────────────────────────────────
 all: $(BIN)
@@ -200,6 +200,22 @@ theme-check:
 	if [ -z "$$bad" ]; then echo "✔ theme: no colour escapes outside src/core/theme.c"; \
 	else echo "$$bad"; echo "theme check failed: use th(c, ZT_ROLE_…)"; exit 1; fi
 
+# Every long option in main.c must be in --help, docs/reference/CLI.md and the
+# three shell completions, and the completions must not offer one that is gone.
+FLAG_DOCS := docs/reference/CLI.md $(wildcard contrib/completions/*zyterm*)
+flags-check:
+	@bad=0; flags=$$(sed -n 's/^ *{"\([a-z0-9-]*\)", [a-z]*_argument.*/\1/p' $(SRC_DIR)/main.c); \
+	for f in $$flags; do \
+	    grep -q -- "help_row(.*\"--$$f[\"\[]\|\"--$$f[\"\[]" $(SRC_DIR)/main.c || { echo "--$$f: not in --help"; bad=1; }; \
+	    for d in $(FLAG_DOCS); do \
+	        grep -qE -- "(--|-l )$$f([^a-z0-9-]|$$)" $$d || { echo "--$$f: not in $$d"; bad=1; }; \
+	    done; \
+	done; \
+	for f in $$(grep -ohE -- '(--|-l )[a-z][a-z0-9-]+' $(wildcard contrib/completions/*zyterm*) | sed 's/^-l //;s/^--//' | sort -u); do \
+	    echo "$$flags" | grep -qx -- "$$f" || { echo "--$$f: completed, but not an option"; bad=1; }; \
+	done; \
+	[ $$bad = 0 ] && echo "✔ flags: --help, CLI.md and completions agree" || exit 1
+
 format:
 	@command -v clang-format >/dev/null \
 	    && find $(SRC_DIR) include -name '*.[ch]' -print0 | xargs -0 clang-format -i \
@@ -234,7 +250,7 @@ modules:
 	printf "  %-12s  %2d files  %5d LOC\n" "main.c" 1 \
 	    "$$(wc -l < $(SRC_DIR)/main.c)"
 
-check: lint layering-check theme-check
+check: lint layering-check theme-check flags-check
 	@$(MAKE) --no-print-directory all >/dev/null && echo "ok release build"
 
 help:

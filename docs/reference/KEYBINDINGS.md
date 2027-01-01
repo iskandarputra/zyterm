@@ -36,6 +36,7 @@ called out explicitly.
 | `t` `T` | Toggle timestamps | Repaints scrollback (`input.c:106`). |
 | `c` `C` | **Clear the screen** | Resets the line/hex state and re-lays-out (`input.c:112`). **`c` clears — it is not a color toggle.** |
 | `b` `B` | Send a serial BREAK | `tcsendbreak` (`input.c:118`). Refused while disconnected. |
+| `w` `W` | DTR and RTS | Opens a dialog with the live line states. `d` / `r` switch DTR / RTS, `D` / `R` pulse them for 100 ms, `Esc` closes. A switched line stays that way after a reconnect. RTS has no key while RTS/CTS flow control or `--rs485` controls it. |
 | `a` | **Send literal `0x01` to the device** | `direct_send(0x01)` (`input.c:125`). This is how you transmit a Ctrl+A byte. **`a` is not autobaud.** |
 | `A` | Run autobaud probe | Closes the fd, probes, reopens (`input.c:130`). Needs a device. |
 | `s` `S` | Print stats line | RX/TX/lines/uptime/avg (`input.c:142`). |
@@ -66,7 +67,7 @@ called out explicitly.
 ### While disconnected
 
 During a disconnect/reconnect dialog, command mode still works but keys that
-need a serial fd are refused with a flash message: `a`, `A`, `b`, `B`
+need a serial fd are refused with a flash message: `a`, `A`, `b`, `B`, `w`
 (`input.c:50-58`). `r`/`R` nudges the wait loop; everything else (scroll,
 search, copy, settings, log toggle, help) stays available so you can review and
 copy what was on screen before the unplug.
@@ -199,15 +200,14 @@ Scrollback intercepts page keys regardless of input state (`input.c:547`).
 ### Search and the `n`/`N` pager
 
 `Ctrl+A /` opens the search bar; type a query and press `Enter` to jump to the
-first match (`input.c:879`). Afterwards, while still scrolled with an active
-query:
+first match. Case is ignored unless the query contains a capital letter. Afterwards:
 
 | Key | Action | Source |
 |-----|--------|--------|
 | `n` | Next match | `input.c:915` |
 | `N` | Previous match | `input.c:915` |
 
-If you are not in scroll mode with a query, `n`/`N` are ordinary input bytes.
+Any other key ends this, and then `n`/`N` are ordinary input again.
 
 ---
 

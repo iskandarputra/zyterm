@@ -46,20 +46,12 @@ match, or `.jsonl` for one object per line. This reuses the existing NDJSON log 
 without a separate `awk` pipeline. Strictly downstream of the expect engine's capture-group
 work above.
 
-### DTR/RTS control + bootloader auto-reset recipes
-- **Impact: high · Effort: medium**
+### Bootloader auto-reset recipes
+- **Impact: medium · Effort: low**
 
-zyterm **reads** the modem control lines (`TIOCMGET` in `src/serial/tty_stats.c:89`, surfaced in
-the HUD and the settings menu) but never **sets** them — there is no `TIOCMSET`/`TIOCMBIC`/
-`TIOCMBIS` anywhere. Adding line control unlocks the single most-requested embedded workflow:
-the DTR/RTS reset/boot dance. Plan:
-- `Ctrl+A` toggles for DTR and RTS, plus `--dtr on|off`, `--rts on|off` at startup;
-- canned auto-reset recipes selectable by board — **ESP32** (the classic RTS=EN / DTR=GPIO0
-  two-line sequence), **Arduino** (DTR pulse), and **NXP**-style boot-mode entry;
-- expose the recipe as `--reset esp32` so a device can be put into bootloader without unplugging.
-
-Builds on: `tty_stats` modem-line plumbing (`src/serial/tty_stats.c`), serial open
-(`src/serial/serial.c`).
+DTR and RTS can be set and pulsed (`--dtr`, `--rts`, `Ctrl+A w`, `src/serial/lines.c`). What is
+missing are named recipes for the boot-mode dance: **ESP32** (RTS=EN, DTR=GPIO0), **Arduino** (DTR
+pulse) and **NXP**-style entry. They belong in a script rather than in C.
 
 ### `--send-file` with line/chunk pacing
 - **Impact: medium · Effort: low**

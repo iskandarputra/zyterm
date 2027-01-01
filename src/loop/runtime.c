@@ -217,6 +217,8 @@ static double paint_age_ms(const zt_ctx *c) {
  * Tab-completion echo (c->proto.tab_echo) bypasses the cap: the user is actively
  * watching the input bar grow letter-by-letter. */
 static void paint_if_due(zt_ctx *c) {
+    /* The DTR/RTS dialog shows live input lines, so it follows them. */
+    if (c->tui.lines_mode && c->tui.lines_drawn != c->serial.modem_lines) draw_lines_dialog(c);
     if (c->tui.popup_active) return;
     double age = paint_age_ms(c);
     /* Clock and rates in the HUD must move even while events keep poll() from

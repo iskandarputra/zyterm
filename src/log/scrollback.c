@@ -43,10 +43,14 @@
  * live RX picked up the wrong lines (ZT-066). A live view (offset 0) stays
  * pinned to the tail. */
 static void shift_anchors(zt_ctx *c) {
-    if (c->tui.sb_offset > 0) {
+    if (c->tui.sb_offset > 0 || c->tui.search_nav) {
         int vis    = zt_body_rows(c);
         int maxoff = c->log.sb_count - vis;
-        if (c->tui.sb_offset < maxoff) c->tui.sb_offset++;
+        if (c->tui.sb_offset < maxoff) {
+            /* A search hit on the newest line holds still like any other. */
+            if (c->tui.sb_offset == 0) c->tui.sb_redraw = true;
+            c->tui.sb_offset++;
+        }
     }
     if (c->tui.sel_active || c->tui.sel_dragging) {
         c->tui.sel_anchor_line++;

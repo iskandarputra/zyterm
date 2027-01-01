@@ -128,6 +128,12 @@ static void usage(const char *a0) {
     help_row(fp, tty, NULL, "--parity", "<n|e|o>", "parity: none | even | odd (default n)");
     help_row(fp, tty, NULL, "--stop", "<1|2>", "stop bits (default 1)");
     help_row(fp, tty, NULL, "--flow", "<n|r|x>", "none | rts/cts | xon/xoff (default n)");
+    help_row(fp, tty, NULL, "--dtr", "<on|off>", "set DTR after opening the port");
+    help_row(fp, tty, NULL, "--rts", "<on|off>",
+             "set RTS after opening (Ctrl+A w changes both)");
+    help_row(fp, tty, NULL, "--rs485[=<opts>]", "", "RS-485 mode, if the driver supports it");
+    help_cont(fp, tty, "opts: rts-on-send (default), rts-after-send,");
+    help_cont(fp, tty, "rx-during-tx, delay-before=<ms>, delay-after=<ms>");
     help_row(fp, tty, NULL, "--reconnect", "", "auto-reopen on hang-up (default ON)");
     help_row(fp, tty, NULL, "--no-reconnect", "", "exit on serial hang-up");
     help_row(fp, tty, NULL, "--port-glob", "<pat>", "re-resolve device on each reconnect");
@@ -292,6 +298,12 @@ static unsigned parse_baud(const char *s) {
     return (unsigned)v;
 }
 
+static zt_line_want parse_line(const char *flag, const char *s) {
+    if (!strcmp(s, "on")) return ZT_LINE_ON;
+    if (!strcmp(s, "off")) return ZT_LINE_OFF;
+    zt_die("zyterm: %s must be on or off, not \"%s\"", flag, s);
+}
+
 static void ensure_stdin_fd(void) {
     if (fcntl(STDIN_FILENO, F_GETFD) >= 0 || errno != EBADF) return;
 
@@ -404,6 +416,9 @@ int zyterm_main(int argc, char **argv) {
         OPT_PARITY,
         OPT_STOP,
         OPT_FLOW,
+        OPT_DTR,
+        OPT_RTS,
+        OPT_RS485,
         OPT_RECONNECT,
         OPT_NO_RECONNECT,
         OPT_WATCH,
@@ -456,6 +471,9 @@ int zyterm_main(int argc, char **argv) {
         {"parity", required_argument, NULL, OPT_PARITY},
         {"stop", required_argument, NULL, OPT_STOP},
         {"flow", required_argument, NULL, OPT_FLOW},
+        {"dtr", required_argument, NULL, OPT_DTR},
+        {"rts", required_argument, NULL, OPT_RTS},
+        {"rs485", optional_argument, NULL, OPT_RS485},
         {"reconnect", no_argument, NULL, OPT_RECONNECT},
         {"no-reconnect", no_argument, NULL, OPT_NO_RECONNECT},
         {"watch", required_argument, NULL, OPT_WATCH},
@@ -544,6 +562,13 @@ int zyterm_main(int argc, char **argv) {
                 c.serial.flow = 2; /* xon/xoff */
             else
                 zt_die("zyterm: --flow must be n|r|x");
+            break;
+        }
+        case OPT_DTR: c.serial.dtr = parse_line("--dtr", optarg); break;
+        case OPT_RTS: c.serial.rts = parse_line("--rts", optarg); break;
+        case OPT_RS485: {
+            const char *bad = rs485_parse(&c, optarg);
+            if (bad) zt_die("zyterm: --rs485: can't use \"%s\"", bad);
             break;
         }
         case OPT_RECONNECT: c.core.reconnect = true; break;
@@ -817,6 +842,10 @@ int zyterm_main(int argc, char **argv) {
     install_signals();
     c.serial.is_socket = transport_is_url(c.serial.device);
     c.serial.telnet    = c.serial.is_socket && strncmp(c.serial.device, "telnet://", 9) == 0;
+    if (c.serial.is_socket && (c.serial.dtr || c.serial.rts || c.serial.rs485))
+        zt_die("zyterm: --dtr, --rts and --rs485 need a local serial port");
+    if (c.serial.rts && serial_rts_owner(&c))
+        zt_die("zyterm: --rts can't be used here: %s controls RTS", serial_rts_owner(&c));
     /* --autobaud sets serial.baud = 0 as a sentinel for "discover the
      * rate by probing". setup_serial() doesn't understand that value;
      * open at a sane default first, then let autobaud_probe() close +
@@ -847,6 +876,10 @@ int zyterm_main(int argc, char **argv) {
                                        c.serial.parity, c.serial.stop_bits, c.serial.flow);
         }
     }
+    char line_err[160];
+    if (serial_apply_lines(&c, line_err, sizeof line_err) != 0)
+        zt_die("zyterm: %s: %s", c.serial.device, line_err);
+    if (line_err[0]) zt_warn("zyterm: %s", line_err);
     if (autobaud_pending && c.serial.fd >= 0) {
         log_notice(&c, "autobaud: probing common rates \xe2\x80\xa6");
         if (autobaud_probe(&c) != 0)
@@ -924,6 +957,7 @@ int zyterm_main(int argc, char **argv) {
     /* Close serial fd early — this unblocks the rx thread (if active)
      * so pthread_join in rx_thread_stop returns promptly. */
     if (c.serial.fd >= 0) {
+        serial_restore_rs485(&c);
         close(c.serial.fd);
         c.serial.fd = -1;
     }

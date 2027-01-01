@@ -51,6 +51,9 @@ int reconnect_attempt(zt_ctx *c) {
     /* New stream: a half-received frame, escape or character from before the
      * drop must not swallow or corrupt the first new bytes. */
     rx_reset_decoders(c);
+    char why[160];
+    (void)serial_apply_lines(c, why, sizeof why);
+    if (why[0]) log_notice(c, "%s", why);
     return 0;
 }
 
@@ -109,6 +112,7 @@ void run_reconnect_loop(zt_ctx *c) {
     if (!c->tui.never_connected) hooks_on_event(c, ZT_HOOK_EVENT_DISCONNECT);
     /* Dismiss command mode + scrollbar drag; we will own the popup state. */
     c->tui.command_mode = false;
+    c->tui.lines_mode   = false;
     c->tui.sb_dragging  = false;
     c->tui.disconnected = true;
     apply_layout(c);

@@ -323,6 +323,7 @@ static const char *input_hint(const zt_ctx *c) {
     if (c->tui.disconnected) return "ctrl+a r retry now   ctrl+a x quit";
     if (c->proto.passthrough) return "raw passthrough   ~. to leave";
     if (c->core.paused) return "ctrl+a p resume";
+    if (c->tui.search_nav) return "n older match   N newer   esc done";
     if (c->tui.sb_offset > 0) return "pgdn newer   ctrl+a / search";
     return "ctrl+a commands   ctrl+a / search";
 }

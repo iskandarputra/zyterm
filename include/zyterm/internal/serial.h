@@ -23,6 +23,18 @@ int  setup_serial(const char *path, unsigned baud, int data_bits, char parity, i
                   int flow);
 int  apply_flow(int fd, int flow);
 int  apply_char_format(int fd, int data_bits, char parity, int stop_bits);
+/** Set (or clear) output line @p bit, TIOCM_DTR or TIOCM_RTS. */
+int serial_set_line(int fd, int bit, bool on);
+/** NULL if RTS is the operator's to set, else why the driver owns it. */
+const char *serial_rts_owner(const zt_ctx *c);
+/** Parse the --rs485 option list. Returns NULL, or the word it can't use. */
+const char *rs485_parse(zt_ctx *c, const char *opts);
+/** Apply --rs485, --dtr and --rts to the open port. Call after every (re)open.
+ *  Returns 0, or -1 with the reason in @p err. Options the driver dropped are
+ *  not an error: they are named in @p err with a return of 0. */
+int serial_apply_lines(zt_ctx *c, char *err, size_t cap);
+/** Put back the RS-485 settings found at the first open. */
+void serial_restore_rs485(zt_ctx *c);
 int  try_reopen_serial(const char *path, unsigned baud, int data_bits, char parity,
                        int stop_bits, int flow);
 

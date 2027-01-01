@@ -31,7 +31,7 @@ device bytes as untrusted.
 What you get:
 
 - **An input bar the device can't scroll over** — ANSI scroll regions split HUD, output and prompt into three zones. `--threaded` adds an optional reader draining into a lock-free ring, for rates the main loop can't keep up with.
-- **Scrollback search** — `Ctrl+A` then `/`. Case-sensitive substring, not regex; `screen` is better at this specific job.
+- **Scrollback search** — `Ctrl+A` then `/`. Plain text, not regex. Ignores case unless you type a capital.
 - **Live status bar** — Device, speed, throughput and a sparkline. Bytes lost by the `--threaded` reader are counted here rather than swallowed. On a narrow terminal the least important items make room.
 - **Calm colours** — One accent colour, and amber or red only when something needs attention. `--theme light` and `--theme mono` are there too, and `NO_COLOR` is respected.
 - **Survives USB unplug** — Scrollback, search and copy keep working while the link is down. Reconnect restores the live tail without moving your view.
@@ -40,21 +40,21 @@ What you get:
 ### How it compares
 
 Checked against each tool's manual and source at the version named. Doubtful cells
-were tested by running the Ubuntu packages on simulated ports (2027-01-01). The rows
-zyterm **loses** come first.
+were tested by running the Ubuntu packages on simulated ports (2027-01-01). The zyterm column
+is the `main` branch; the [changelog](CHANGELOG.md) says what is not released yet.
 
-|                                                 | minicom 2.10 | picocom 3.1  | screen 4.9.1 |   tio 3.9    | zyterm 1.6.0 |
+|                                                 | minicom 2.10 | picocom 3.1  | screen 4.9.1 |   tio 3.9    | zyterm main  |
 | ----------------------------------------------- | :----------: | :----------: | :----------: | :----------: | :----------: |
 | Full-screen programs on the board (`vi`, menus) |      ✓       |      ✓       |      ✓       |      ✓       |      ·       |
 | In your distro's repositories                   |      ✓       |      ✓       |      ✓       |      ✓       |      —       |
 | Packaged for macOS (Homebrew)                   |      ✓       |      ✓       |      ✓       |      ✓       |      —       |
 | Scripting, to automate a session                |      ✓       |      ·       |      ·       |      ✓       |      ·       |
 | Sending and receiving files                     |      ·       |      ·       |      ·       |      ✓       |      —       |
-| Setting DTR and RTS by hand                     |      ·       |      ✓       |      —       |      ✓       |      —       |
-| RS-485 mode                                     |      ✓       |      —       |      —       |      ✓       |      —       |
+| Setting DTR and RTS by hand                     |      ·       |      ✓       |      —       |      ✓       |      ✓       |
+| RS-485 mode                                     |      ✓       |      —       |      —       |      ✓       |      ✓       |
 | Session survives closing the terminal           |      —       |      —       |      ✓       |      —       |      —       |
 | Search back through the output                  |      ✓       |      —       |      ✓       |      —       |      ✓       |
-| Search that ignores upper and lower case        |      ✓       |      —       |      ✓       |      —       |      —       |
+| Search that ignores upper and lower case        |      ✓       |      —       |      ✓       |      —       |      ✓       |
 | Reconnects when the device drops                |      ✓       |      —       |      —       |      ✓       |      ✓       |
 | A second terminal can join the session          |      —       |      —       |      ✓       |      ✓       |      ✓       |
 | Timestamp on each line of the log               |      ✓       |      —       |      ·       |      ✓       |      ✓       |
@@ -77,7 +77,9 @@ Notes on the close calls:
 - **Reconnect** — on by default in `minicom` and `tio` too. `minicom` waits for the same device
   name; `tio --auto-connect` and zyterm's `--port-glob` / `--match-vid-pid` can find a new one.
 - **Search** — `screen` is best (`/`, `?`, incremental, `ignorecase`). `minicom` has `s` and `S`.
-  zyterm's is a plain, case-sensitive substring match.
+  zyterm's is plain text, and ignores case until you type a capital letter.
+- **RS-485** — zyterm sets the same kernel options as the others and reports the ones a driver
+  ignores. It is tested against a simulated driver only, not yet on RS-485 hardware.
 - **Scripting** — `minicom` ships `runscript`, `tio` embeds Lua. `picocom` has `--initstring` and
   external commands, `screen` has `-X stuff`, zyterm has event hooks and `--filter`.
 - **File transfer** — `tio` has XMODEM and YMODEM built in; `minicom`, `picocom` and `screen` call

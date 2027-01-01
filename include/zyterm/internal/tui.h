@@ -49,6 +49,9 @@ void draw_disconnect_popup(zt_ctx *c, int dots);
 void draw_search_bar(zt_ctx *c);
 void draw_rename_bar(zt_ctx *c);
 int  search_scrollback(zt_ctx *c, int dir);
+/** Does @p line contain @p query? Case counts only if the query has a capital. */
+bool search_match(const char *line, const char *query);
+void draw_lines_dialog(zt_ctx *c);
 /* set_flash() moved to core.h (cross-cutting notification primitive). */
 
 /* ── tui/scrollback_view.c ─────────────────────────────────────────────── */

@@ -317,7 +317,7 @@ static void test_scrollback_anchors(void) {
     rx(&c, "x\ny\nz\n");
     ASSERT(c.log.bookmarks[0] == 53 && !strcmp(sb(&c, 53), l), "bookmark on the same line");
     ASSERT(c.tui.sb_offset == 53, "scrolled view holds still");
-    c.tui.sb_offset = 0;
+    leave_scroll(&c);
     rx(&c, "w\n");
     ASSERT(c.tui.sb_offset == 0, "live view stays live");
     bookmark_remove(&c, 0);

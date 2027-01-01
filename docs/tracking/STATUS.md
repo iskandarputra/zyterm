@@ -24,6 +24,7 @@ absent or marked deferred below is not a working feature.
 | Framing | ✅ | `raw`, `cobs`, `slip`, `hdlc`, `lenpfx` via `--frame` (`src/proto/framing.c`); cycle live with `Ctrl+A F`. |
 | CRC | ✅ | `none`, `ccitt`, `ibm`, `crc32` via `--crc`; cycle live with `Ctrl+A K`. |
 | File transfer | 🟡 | XMODEM-CRC, YMODEM, ZMODEM (via `lrzsz`) engines in `src/proto/xmodem.c`, interoperable with `lrzsz`. **No flag or key starts them in the shipped binary** (ZT-078). |
+| Control lines, RS-485 | ✅ | `--dtr`, `--rts`, `Ctrl+A w`; `--rs485` (`src/serial/lines.c`). DTR/RTS checked against the Linux 16550 driver in QEMU, RS-485 against a simulated driver only. |
 | Autobaud | ✅ | `--autobaud` flag and `Ctrl+A A` probe. |
 | Reconnect & discovery | ✅ | On by default ([ADR-0004](../decisions/0004-reconnect-on-by-default.md)); `--no-reconnect`, `--port-glob`, `--match-vid-pid` (`src/serial/port_discover.c`). |
 | Threaded reader | ✅ | `--threaded` SPSC ring reader (`src/loop/rx_thread.c`). |
@@ -38,7 +39,7 @@ absent or marked deferred below is not a working feature.
 | Recording (asciinema) | ✅ | `--rec <file>` cast capture (`src/log/record_cast.c`). |
 | Replay | ✅ | `--replay <file>` / `--replay-speed <x>`. |
 | Logging | ✅ | `--log` with `text` / `json` (NDJSON) / `raw` formats + size rotation (`src/log/logio.c`, `log_json.c`). |
-| Scrollback & search | ✅ | Ring buffer + **case-sensitive substring** search (`strstr`, `src/tui/search.c:46` — *not* regex) + bookmarks (in-memory) — `src/log/scrollback`, `src/ext/bookmarks.c`. |
+| Scrollback & search | ✅ | Ring buffer + plain-text search that ignores case unless the query has a capital (`search_match`, `src/tui/search.c` — *not* regex) + bookmarks (in-memory) — `src/log/scrollback.c`, `src/ext/bookmarks.c`. |
 | Pager | 🟡 | `src/tui/pager.c` exists and is tested, but no key opens it (ZT-078). |
 | Settings menu | ✅ | `Ctrl+A o` — 4 pages (serial / screen / keyboard / logging). |
 | Clipboard | ✅ | In-app mouse selection, OSC 52, and native xcb clipboard (runtime `dlopen("libxcb.so.1")`) — `src/proto/clipboard.c`. |

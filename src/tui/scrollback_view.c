@@ -314,6 +314,7 @@ void scroll_down(zt_ctx *c, int lines) {
 }
 
 void leave_scroll(zt_ctx *c) {
+    c->tui.search_nav = false;
     if (c->tui.sb_offset == 0) return;
     c->tui.sb_offset = 0;
     c->tui.sb_redraw = true;
