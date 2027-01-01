@@ -138,21 +138,25 @@ lint:
 	    || echo "(cppcheck missing — apt install cppcheck)"
 
 # libFuzzer targets for the untrusted-byte parsers (frame decoders, XMODEM
-# receive). Requires clang. Each tests/fuzz/fuzz_<name>.c is built against every
-# non-main source with fuzzer+ASan+UBSan instrumentation and run for
+# receive). Requires clang. Each tests/fuzz/fuzz_<name>.c is linked with every
+# non-main source, built once with fuzzer+ASan+UBSan instrumentation and run for
 # FUZZ_SECONDS (default 20) against its own corpus. A crash/leak/UB fails.
 FUZZ_SECONDS ?= 20
 FUZZ_SRCS    := $(wildcard tests/fuzz/fuzz_*.c)
+FUZZ_CFLAGS   = -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer \
+                -std=gnu11 -D_GNU_SOURCE $(INCS)
 fuzz:
 	@command -v clang >/dev/null || { echo "(clang required for libFuzzer)"; exit 1; }
+	@mkdir -p build/fuzz/obj
+	@for src in $(filter-out $(SRC_DIR)/main.c,$(SOURCES)); do \
+	    echo "$$src build/fuzz/obj/$$(echo $$src | tr / _).o"; done \
+	    | xargs -P 4 -n 2 sh -c 'clang $(FUZZ_CFLAGS) -fsanitize=fuzzer-no-link -c $$0 -o $$1'
 	@for src in $(FUZZ_SRCS); do \
 	    name=$$(basename $$src .c); \
 	    corpus=build/fuzz/corpus_$$name; \
 	    mkdir -p $$corpus; \
 	    echo "== fuzzing $$name ($(FUZZ_SECONDS)s) =="; \
-	    clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer \
-	        -std=gnu11 -D_GNU_SOURCE $(INCS) \
-	        $(filter-out $(SRC_DIR)/main.c,$(SOURCES)) $$src \
+	    clang $(FUZZ_CFLAGS) -fsanitize=fuzzer $$src build/fuzz/obj/*.o \
 	        -lpthread -ldl -o build/fuzz/$$name || exit 1; \
 	    build/fuzz/$$name -max_total_time=$(FUZZ_SECONDS) -rss_limit_mb=2048 -close_fd_mask=3 $$corpus || exit 1; \
 	done

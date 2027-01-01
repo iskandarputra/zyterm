@@ -102,10 +102,17 @@ static void run(const char *bin, const char *extra) {
     int  greeted = 0;
     long began   = ms_now();
     for (int i = 0; i < 3; i++) {
-        s                = accept_wait(lfd, ui, 8000);
-        struct pollfd p  = {.fd = s, .events = POLLIN};
-        char          b[8];
-        if (s >= 0 && poll(&p, 1, 1000) == 1 && read(s, b, sizeof b) == 3) greeted++;
+        s = accept_wait(lfd, ui, 8000);
+        for (int t = 0; s >= 0 && t < 3000; t += 50) { /* and keep the UI drained */
+            struct pollfd p[2] = {{.fd = s, .events = POLLIN}, {.fd = ui, .events = POLLIN}};
+            char          b[4096];
+            if (poll(p, 2, 50) <= 0) continue;
+            if (p[0].revents) {
+                greeted += read(s, b, sizeof b) == 3;
+                break;
+            }
+            if (p[1].revents && read(ui, b, sizeof b) <= 0) break;
+        }
         if (s >= 0) close(s);
     }
     ASSERT(greeted == 3, "--on-connect runs on every connection");
