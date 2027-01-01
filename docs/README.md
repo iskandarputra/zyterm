@@ -6,8 +6,8 @@ of thing it is — and therefore how much to trust it, who maintains it, and whe
 "the event loop must never block" is an invariant; "logging is silently lost after the first
 rotation" is a known issue. Find the kind first, then the topic.
 
-zyterm is a single-binary serial-terminal emulator in C for Linux, with a macOS beta (~19K LOC), version **1.7.0**
-(`ZT_VERSION`, `src/zt_ctx.h:72`).
+zyterm is a single-binary serial-terminal emulator in C for Linux, with a macOS beta (~19K LOC), version **1.8.0**
+(`ZT_VERSION`, `src/zt_ctx.h:74`).
 
 ---
 
