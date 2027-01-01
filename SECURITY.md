@@ -65,7 +65,8 @@ token. The CORS block advertises only read-only `GET, OPTIONS` (`src/net/http.c`
 
 - **Detach session socket.** Now created under `$XDG_RUNTIME_DIR` (per-user, mode-0700; `/tmp` only
   if that is unset), mode `0600` via a scoped `umask`, and `session_tick()` rejects any attacher
-  whose uid isn't yours via `SO_PEERCRED`. (**ZT-012 — fixed**, `src/net/session.c`.)
+  whose uid isn't yours via `SO_PEERCRED`. `--attach` checks the session the same way before it hands
+  over its terminal. (**ZT-012 — fixed**, `src/net/session.c`.)
 
 - **Metrics UNIX socket `--metrics <path>`.** Created `0600` via a scoped `umask`, and `metrics_tick`
   rejects non-self peers via `SO_PEERCRED`. (**ZT-028 — fixed**, `src/net/metrics.c`.)

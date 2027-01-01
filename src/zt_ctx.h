@@ -461,6 +461,10 @@ typedef struct zt_ctx {
         /* Tier 3 — session (detach/attach) */
         int   session_fd; /**< Unix socket (for --detach host).         */
         char *session_name;
+        bool  background; /**< This process is a background session.        */
+        bool  has_viewer; /**< A terminal shows it: fds 0 to 2 are that one. */
+        int   viewer_fd;  /**< Socket to the viewer process.                */
+        int   ready_fd;   /**< --headless: tell the starter that we run.    */
     } net;
 
     struct {
@@ -624,6 +628,11 @@ static inline int zt_body_top(const zt_ctx *c) {
 static inline int zt_body_rows(const zt_ctx *c) {
     int n = c->tui.rows - zt_body_top(c);
     return n > 0 ? n : 1;
+}
+
+/** Where to poll for keys: nowhere while a background session has no window. */
+static inline int zt_keys_fd(const zt_ctx *c) {
+    return c->net.background && !c->net.has_viewer ? -1 : 0;
 }
 
 #endif /* ZYTERM_ZT_CTX_H */

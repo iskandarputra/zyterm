@@ -93,6 +93,9 @@ const char *zt_cached_hhmmss(time_t sec);
     "\033[?2026l" ZT_MOUSE_OFF "\033[4l\033[20l\033[?1l\033[?5l\033[?6l\033[?45l\033[?69l"     \
     "\033[?66l\033[?2004l\033[r\033[?7h\033[?25h\033>\017\033(B\033[m"
 
+/** The terminal took no output for OB_STALL_MS. Cleared by whoever handles it. */
+extern bool zt_g_tty_stalled;
+
 /** rename(2) that fails with EEXIST instead of replacing @p to. */
 int zt_rename_noreplace(const char *from, const char *to);
 

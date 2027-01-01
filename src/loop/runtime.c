@@ -166,6 +166,14 @@ static int serial_drain(zt_ctx *c, size_t max,
     return 0;
 }
 
+/* The terminal is gone. A background session goes on without it. */
+void keys_gone(zt_ctx *c) {
+    if (c->net.background)
+        session_viewer_drop(c, 0);
+    else
+        zt_g_quit = 1;
+}
+
 void pump_stdin(zt_ctx *c, short revents) {
     unsigned char buf[4096];
     if (revents & POLLIN) {
@@ -176,10 +184,10 @@ void pump_stdin(zt_ctx *c, short revents) {
             handle_stdin_chunk(c, buf, (size_t)r);
             c->tui.ui_dirty = true;
         } else if (r == 0 || (errno != EINTR && errno != EAGAIN && errno != EWOULDBLOCK))
-            zt_g_quit = 1;
+            keys_gone(c);
         return; /* on HUP too: read what is queued before giving up */
     }
-    if (revents & (POLLERR | POLLHUP | POLLNVAL)) zt_g_quit = 1;
+    if (revents & (POLLERR | POLLHUP | POLLNVAL)) keys_gone(c);
 }
 
 size_t services_poll_fds(const zt_ctx *c, struct pollfd *p, size_t cap) {
@@ -289,11 +297,12 @@ static void draw_masthead(zt_ctx *c) {
         draw_banner(c, "waiting for", c->serial.device, "ctrl+a r retry now   ctrl+a x quit");
     else
         draw_banner(c, "connected to", c->serial.device,
-                    "ctrl+a commands   ctrl+a ? all keys   drag to copy");
+                    c->net.background
+                        ? "ctrl+a commands   ctrl+a d detach   ctrl+a q end session"
+                        : "ctrl+a commands   ctrl+a ? all keys   drag to copy");
 }
 
 int run_interactive(zt_ctx *c) {
-    setup_stdin_raw();
     /* Register restore_terminal at most once per process — ATEXIT_MAX is
      * typically 32, and when embedded in zy we'd exhaust it quickly. */
     static bool s_atexit_registered = false;
@@ -301,40 +310,10 @@ int run_interactive(zt_ctx *c) {
         atexit(restore_terminal);
         s_atexit_registered = true;
     }
-    query_winsize(c);
-
-    /* alt screen + SGR mouse tracking + cursor on (managed once here,
-     * never per frame — see draw_hud()/draw_input() comments).
-     *   1000 = button events (press/release + wheel)
-     *   1002 = also report motion while a button is held (drag)
-     *   1006 = SGR extended coords (reliable beyond col 223)
-     *   ?25h cursor visible
-     *   ?12l stop the cursor from blinking (AT&T 610). On terminals
-     *        that ignore ?12l (rare), the DECSCUSR "2 q" below also
-     *        forces a steady block. Without these the input-bar caret
-     *        flickers at the terminal's default 1–2 Hz blink rate
-     *        which the user perceives as UI jitter on every keystroke.
-     *   2 q  DECSCUSR steady block style.
-     * Mouse tracking is ON by default. zyterm captures every click,
-     * drag and wheel event so we can offer:
-     *   • wheel-up/down              → scroll scrollback
-     *   • left click + drag (body)   → in-app text selection (cells
-     *                                   highlighted in reverse video,
-     *                                   text copied to system clipboard
-     *                                   via OSC 52 on release)
-     *   • right click on selection   → re-copy to clipboard
-     *   • left drag on right column  → scrollbar jump
-     * This is the only way to have wheel scroll AND mouse-driven copy
-     * in the same session: with the host terminal owning the mouse, the
-     * wheel scrolls the host's (empty alt-screen) scrollback instead of
-     * ours. Toggle OFF with Ctrl+A m to fall back to native host-terminal
-     * selection (no app-level wheel/scrollbar drag, no OSC 52 copy). */
-    (void)zt_write_cstr(STDOUT_FILENO, "\033[?1049h\033[?1000h\033[?1002h\033[?1006h"
-                                       "\033[?25h\033[?12l\033[2 q");
     now(&c->core.t_start); /* before the first frame, which shows the uptime */
-    zt_g_ui_active        = true;
     c->tui.mouse_tracking = true;
-    apply_layout(c);
+    session_ready(c);
+    ui_open(c);
 
     draw_masthead(c);
     draw_hud(c);
@@ -376,7 +355,7 @@ int run_interactive(zt_ctx *c) {
          * (which would race the worker). */
         bool threaded = c->serial.spsc_enabled && rx_thread_is_running(c);
         pfds[0]       = (struct pollfd){.fd = c->serial.fd, .events = threaded ? 0 : POLLIN};
-        pfds[1]       = (struct pollfd){.fd = STDIN_FILENO, .events = POLLIN};
+        pfds[1]       = (struct pollfd){.fd = zt_keys_fd(c), .events = POLLIN};
         pfds[2]       = (struct pollfd){.fd     = threaded ? c->serial.spsc_wake_pipe[0] : -1,
                                         .events = POLLIN};
         size_t npfds  = 3 + services_poll_fds(c, pfds + 3, sizeof pfds / sizeof pfds[0] - 3);

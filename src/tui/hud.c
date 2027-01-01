@@ -422,6 +422,55 @@ void draw_rule(zt_ctx *c) {
     ob_cstr("\033[0m");
 }
 
+void ui_open(zt_ctx *c) {
+    setup_stdin_raw();
+    /* A session must not be held up by a terminal that stopped reading. The flag
+     * is undone by restore_terminal(). */
+    if (c->net.background && zt_g_stdin_saved)
+        fcntl(STDIN_FILENO, F_SETFL, zt_g_orig_stdin_fl | O_NONBLOCK);
+    query_winsize(c);
+
+    /* alt screen + SGR mouse tracking + cursor on (managed once here,
+     * never per frame — see draw_hud()/draw_input() comments).
+     *   1000 = button events (press/release + wheel)
+     *   1002 = also report motion while a button is held (drag)
+     *   1006 = SGR extended coords (reliable beyond col 223)
+     *   ?25h cursor visible
+     *   ?12l stop the cursor from blinking (AT&T 610). On terminals
+     *        that ignore ?12l (rare), the DECSCUSR "2 q" below also
+     *        forces a steady block. Without these the input-bar caret
+     *        flickers at the terminal's default 1–2 Hz blink rate
+     *        which the user perceives as UI jitter on every keystroke.
+     *   2 q  DECSCUSR steady block style.
+     * Mouse tracking is ON by default. zyterm captures every click,
+     * drag and wheel event so we can offer:
+     *   • wheel-up/down              → scroll scrollback
+     *   • left click + drag (body)   → in-app text selection (cells
+     *                                   highlighted in reverse video,
+     *                                   text copied to system clipboard
+     *                                   via OSC 52 on release)
+     *   • right click on selection   → re-copy to clipboard
+     *   • left drag on right column  → scrollbar jump
+     * This is the only way to have wheel scroll AND mouse-driven copy
+     * in the same session: with the host terminal owning the mouse, the
+     * wheel scrolls the host's (empty alt-screen) scrollback instead of
+     * ours. Toggle OFF with Ctrl+A m to fall back to native host-terminal
+     * selection (no app-level wheel/scrollbar drag, no OSC 52 copy). */
+    (void)zt_write_cstr(STDOUT_FILENO, "\033[?1049h\033[?25h\033[?12l\033[2 q");
+    if (c->tui.mouse_tracking) (void)zt_write_cstr(STDOUT_FILENO, ZT_MOUSE_ON);
+    zt_g_ui_active = true;
+    apply_layout(c);
+}
+
+void ui_close_dialogs(zt_ctx *c) {
+    c->tui.command_mode = c->tui.settings_mode = c->tui.lines_mode = false;
+    c->tui.search_mode = c->tui.search_nav = false;
+    c->tui.bookmark_mode = c->tui.fuzzy_mode = c->tui.rename_mode = false;
+    c->xfer.ask                                                   = 0;
+    c->tui.popup_active                                           = c->xfer.active;
+    c->tui.key_pend_len                                           = 0;
+}
+
 void apply_layout(zt_ctx *c) {
     char buf[96];
     if (c->tui.full) return; /* the device owns the screen */

@@ -115,8 +115,11 @@ See [design/FRAMING_AND_CRC](../design/FRAMING_AND_CRC.md) for the decoder inter
 
 | Flag | Argument | Default | Behaviour |
 | --- | --- | --- | --- |
-| `--detach` | `<name>` | — | Expose the live session on an `AF_UNIX` socket so another zyterm can attach. It stays in the foreground: closing its terminal ends the session. Attached clients see device output and can type; the socket is removed on exit. |
-| `--attach` | `<name>` | — | Attach to a detached session as a read-write tty; **exits when the session ends** without opening a device (`src/main.c:596`). |
+| `--detach` | `<name>` | — | Run the session in the background and open it in this window. Closing the window, losing SSH or `Ctrl+A d` leaves it running, with logging, hooks and reconnect. `Ctrl+A q` ends it. Fails if the name is in use. Not in the background when embedded ([ADR-0012](../decisions/0012-background-sessions.md)). |
+| `--headless` | — | off | With `--detach`: start without opening a window, for scripts and services. Returns 0 once the session runs, 1 if it can't start. Implied when there is no terminal. |
+| `--attach` | `<name>` | — | Open a running session in this window, with the whole interface and its history. If another window has it, or stdin or stdout is not a terminal, you get a plain two-way byte stream instead (`Ctrl+\\` leaves). |
+| `--take` | — | off | With `--attach`: move the full view here from the other window. |
+| `--sessions` | — | — | List the running sessions: name, process, device state, whether a window is open, port. |
 | `--filter` | `<cmd>` | — | Pipe RX through `sh -c <cmd>` before display, e.g. `--filter 'grep -v noise'` (`src/main.c:578`, `:749`). |
 | `--diff` | `<a> <b>` | — | Diff two capture files and exit; consumes the next positional arg as `<b>` (`src/main.c:619`). See [modes](#exit--non-interactive-modes). |
 
@@ -210,9 +213,11 @@ Several flags bypass the interactive TUI entirely and return without ever enteri
 | `--replay <file>` | Replay the capture through the UI, then exit (`run_replay`). | No |
 | `--diff <a> <b>` | Diff two captures and return `diff_run`'s code. | No |
 | `--profile-save <name>` | Snapshot settings to the profile and exit. | No |
-| `--attach <name>` | Attach to a detached session, return when it ends. | No |
+| `--attach <name>` | Open a session, return when you leave it or it ends. | No |
+| `--sessions` | List running sessions and exit. | No |
+| `--detach <name> --headless` | Start a session in the background and return. | Yes |
 
-`--dump` is the only non-interactive mode that opens the serial device; the rest exit before
+`--dump` and the file transfers open the serial device, as does a session; the rest exit before
 `setup_serial`. The early-return modes (`--replay`/`--attach`/`--diff`/`--profile-save`, plus
 `-h`/`-V`) free every parse-owned heap field via a single `cleanup_ctx()` helper before returning,
 so they are leak-free in embedded reuse ([ZT-018](../tracking/KNOWN_ISSUES.md); `zyterm_main`

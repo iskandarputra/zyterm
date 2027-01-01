@@ -52,7 +52,7 @@ is the `main` branch; the [changelog](CHANGELOG.md) says what is not released ye
 | Sending and receiving files                     |      ·       |      ·       |      ·       |      ✓       |      ✓       |
 | Setting DTR and RTS by hand                     |      ·       |      ✓       |      —       |      ✓       |      ✓       |
 | RS-485 mode                                     |      ✓       |      —       |      —       |      ✓       |      ✓       |
-| Session survives closing the terminal           |      —       |      —       |      ✓       |      —       |      —       |
+| Session survives closing the terminal           |      —       |      —       |      ✓       |      —       |      ✓       |
 | Search back through the output                  |      ✓       |      —       |      ✓       |      —       |      ✓       |
 | Search that ignores upper and lower case        |      ✓       |      —       |      ✓       |      —       |      ✓       |
 | Reconnects when the device drops                |      ✓       |      —       |      —       |      ✓       |      ✓       |
@@ -71,8 +71,8 @@ Notes on the close calls:
 
 - **Full-screen programs** — zyterm does this on request (`Ctrl+A v`), like the others but with clipboard,
   title and window codes blocked. In the normal view it shows such codes as text.
-- **Closing the terminal** — only `screen` keeps the session alive. `--detach` lets a second
-  terminal join, but the session ends with the first one. `tio --socket` is equivalent.
+- **Closing the terminal** — `screen` always keeps the session, zyterm when started with `--detach NAME`.
+  `tio --socket` lets others join, but ends with its window.
 - **Reconnect** — on by default in `minicom` and `tio` too. `minicom` waits for the same device
   name; `tio --auto-connect` and zyterm's `--port-glob` / `--match-vid-pid` can find a new one.
 - **Search** — `screen` is best (`/`, `?`, incremental, `ignorecase`). `minicom` has `s` and `S`.

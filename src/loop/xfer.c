@@ -60,7 +60,7 @@ static void read_keys(zt_ctx *c, short revents) {
     ssize_t n = revents & POLLIN ? read(STDIN_FILENO, b, sizeof b) : 0;
     if (n < 0) return;
     if (n == 0) { /* the terminal is gone */
-        zt_g_quit = 1;
+        keys_gone(c);
         return;
     }
     if ((n == 1 && b[0] == 0x1B) || memchr(b, 0x03, (size_t)n)) c->xfer.cancel = true;
@@ -75,8 +75,8 @@ static int xfer_wait(zt_ctx *c, struct pollfd *p, size_t n, int ms) {
         size_t        k = 0;
         for (; k < n; k++)
             all[k] = p[k];
-        all[k++]  = (struct pollfd){.fd = zt_g_ui_active ? STDIN_FILENO : -1, .events = POLLIN};
-        size_t ns = services_poll_fds(c, all + k, sizeof all / sizeof all[0] - k);
+        all[k++] = (struct pollfd){.fd = zt_g_ui_active ? zt_keys_fd(c) : -1, .events = POLLIN};
+        size_t ns   = services_poll_fds(c, all + k, sizeof all / sizeof all[0] - k);
         int    left = ms - (int)(since(&t0) * 1000.0);
         if (left < 0) left = 0;
         int r = poll(all, k + ns, left < PROGRESS_MS ? left : PROGRESS_MS);

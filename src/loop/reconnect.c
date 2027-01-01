@@ -149,7 +149,7 @@ void run_reconnect_loop(zt_ctx *c) {
         }
         /* Services stay up while the device is away: a browser or an attached
          * session keeps working, and metrics can report the outage. */
-        struct pollfd   p[48] = {{.fd = STDIN_FILENO, .events = POLLIN}};
+        struct pollfd   p[48] = {{.fd = zt_keys_fd(c), .events = POLLIN}};
         size_t          np    = 1 + services_poll_fds(c, p + 1, sizeof p / sizeof p[0] - 1);
         struct timespec t;
         now(&t);
