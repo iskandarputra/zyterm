@@ -51,7 +51,8 @@ and `--profile-save` modes.
 | `--fullscreen` | — | off | Start in full-screen mode: the device draws the whole screen, as with `Ctrl+A v`. |
 | `--send` | `<file>` | — | Send one file, then exit: status 0 when the device confirmed it, 1 otherwise. No interface; progress goes to stderr. Services such as `--http`, `--filter` and `--threaded` are ignored. |
 | `--receive` | `<path>` | — | Receive, then exit 0 or 1. `<path>` is a directory; with `--protocol xmodem`, which carries no name, it is the file to create. Existing files are never replaced: YMODEM and ZMODEM pick a new name, XMODEM refuses. |
-| `--protocol` | `<name>` | `ymodem` | `ymodem`, `xmodem` or `zmodem` for the two options above. ZMODEM runs `sz` / `rz` from the `lrzsz` package. |
+| `--protocol` | `<name>` | `ymodem` | `ymodem`, `xmodem` or `zmodem` for the two options above. ZMODEM runs `sz` / `rz` from the `lrzsz` package. With `--send` also `text`: the file goes out line by line, as if typed, and the device's answers go to stdout. |
+| `--pace` | `<line[,char]>` | `0ms,2ms` | How long to wait after each line, and after each character, when sending text (`--protocol text`, or a paste of several lines). `20ms` waits after lines only; `0` sends as fast as the port does. 0 to 10000 ms. Also `pace =` in a profile or saved settings. |
 | `--reconnect` | — | **ON** | Auto-reopen on hang-up. This is the default; the flag is for overriding a profile (`src/main.c:505`). |
 | `--no-reconnect` | — | — | Exit on serial hang-up instead of reopening. |
 | `--list` | — | — | Print the serial ports of this computer and exit. One per line, with tabs between path, USB id, product, maker and serial number. Opens no port. |

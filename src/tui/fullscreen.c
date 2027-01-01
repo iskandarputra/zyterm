@@ -26,7 +26,7 @@ void fullscreen_enter(zt_ctx *c) {
     memset(&c->proto.screen, 0, sizeof c->proto.screen);
     c->tui.full = true;
     /* Our mouse off, no scroll region, default cursor, then the normal screen. */
-    ob_cstr("\033[?2026l\033[r" ZT_MOUSE_OFF "\033[0 q\033[m\033[?1049l\r\n");
+    ob_cstr("\033[?2026l\033[r\033[?2004l" ZT_MOUSE_OFF "\033[0 q\033[m\033[?1049l\r\n");
     ob_cstr(th(c, ZT_ROLE_MUTED));
     ob_cstr(" zyterm full screen   ctrl+a v return   ctrl+a V send window size\033[0m\r\n");
     ob_flush();
@@ -39,6 +39,7 @@ void fullscreen_leave(zt_ctx *c) {
      * only then is the cursor saved for the shell the right one. */
     if (c->proto.screen.alt) ob_cstr("\033[?1049l");
     ob_cstr(ZT_SCREEN_RESET "\r\n\033[?1049h\033[2 q\033[?12l");
+    ob_cstr(ZT_PASTE_ON);
     if (c->tui.mouse_tracking) ob_cstr(ZT_MOUSE_ON);
     c->tui.key_pend_len = 0;
     apply_layout(c);

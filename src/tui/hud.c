@@ -276,6 +276,10 @@ void draw_hud(zt_ctx *c) {
     if (down)
         hud_add(v, &n, P_ALERT, true, ZT_ROLE_WARN, "%s",
                 c->tui.never_connected ? "WAITING" : "LINK LOST");
+    if (c->xfer.active && c->xfer.text) {
+        int pct = c->xfer.total ? (int)(c->xfer.done * 100 / c->xfer.total) : 0;
+        hud_add(v, &n, P_ALERT, true, ZT_ROLE_ACCENT, "SENDING %d%%", pct);
+    }
     if (c->core.paused) hud_add(v, &n, P_ALERT, true, ZT_ROLE_WARN, "PAUSED");
     unsigned long long dropped =
         atomic_load_explicit(&c->serial.spsc_dropped, memory_order_relaxed);
@@ -329,6 +333,7 @@ size_t build_prompt(zt_ctx *c, char *buf, size_t cap) {
  * in the input buffer, so it cannot be sent, logged or recalled. */
 static const char *input_hint(const zt_ctx *c) {
     if (c->tui.command_mode) return "";
+    if (c->xfer.active) return "sending   esc stop";
     if (c->tui.disconnected) return "ctrl+a r retry now   ctrl+a x quit";
     if (c->proto.passthrough) return "raw passthrough   ~. to leave";
     if (c->core.paused) return "ctrl+a p resume";
@@ -466,6 +471,8 @@ void ui_open(zt_ctx *c) {
      * ours. Toggle OFF with Ctrl+A m to fall back to native host-terminal
      * selection (no app-level wheel/scrollbar drag, no OSC 52 copy). */
     (void)zt_write_cstr(STDOUT_FILENO, "\033[?1049h\033[?25h\033[?12l\033[2 q");
+    (void)zt_write_cstr(STDOUT_FILENO, ZT_PASTE_ON);
+    c->tui.pasting = false; /* a viewer that left in the middle of one */
     if (c->tui.mouse_tracking) (void)zt_write_cstr(STDOUT_FILENO, ZT_MOUSE_ON);
     zt_g_ui_active = true;
     apply_layout(c);
@@ -477,8 +484,8 @@ void ui_close_dialogs(zt_ctx *c) {
     c->tui.search_mode = c->tui.search_nav = false;
     c->tui.bookmark_mode = c->tui.fuzzy_mode = c->tui.rename_mode = false;
     c->xfer.ask                                                   = 0;
-    c->tui.popup_active                                           = c->xfer.active;
-    c->tui.key_pend_len                                           = 0;
+    c->tui.popup_active = c->xfer.active && !c->xfer.text;
+    c->tui.key_pend_len = 0;
 }
 
 void apply_layout(zt_ctx *c) {
