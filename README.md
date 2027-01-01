@@ -7,7 +7,7 @@
 > A simple serial terminal for people who work with hardware every day.
 
 <div align="center">
-  <img src="docs/assets/zyterm-demo.gif" alt="zyterm showing a board's boot log, the settings menu, a lost link and the reconnect" width="100%">
+  <img src="docs/assets/zyterm-demo.gif" alt="zyterm showing a board's boot log, the settings, a lost link and the reconnect, a search, and a file being sent" width="100%">
 </div>
 
 ```sh
