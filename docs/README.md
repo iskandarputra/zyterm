@@ -75,6 +75,7 @@ always one of the kinds above in disguise.
 - [`CLI.md`](reference/CLI.md) — every flag, grounded in `src/main.c`.
 - [`KEYBINDINGS.md`](reference/KEYBINDINGS.md) — `Ctrl+A` command mode and normal-input keys,
   grounded in `src/loop/input.c`.
+- [`SCRIPTING.md`](reference/SCRIPTING.md) — the script language: every command, `expect`, `run`.
 - [`EMBEDDING.md`](reference/EMBEDDING.md) — the 7-symbol embedding surface and `zyterm_embed.a`.
 - [`FAQ.md`](reference/FAQ.md) — including the corrections (history/bookmarks are in-memory only;
   profiles persist at `~/.config/zyterm/<name>.conf`).

@@ -85,8 +85,9 @@ void draw_xfer_bar(zt_ctx *c) {
     snprintf(head, sizeof head, "\033[%d;1H\033[2K ", c->tui.rows);
     ob_cstr(head);
     ob_cstr(th(c, ZT_ROLE_ACCENT));
-    ob_cstr(c->xfer.sending ? "send file \xe2\x80\xba\033[0m "
-                            : "receive into \xe2\x80\xba\033[0m ");
+    ob_cstr(c->xfer.ask_script ? "run script \xe2\x80\xba\033[0m "
+            : c->xfer.sending  ? "send file \xe2\x80\xba\033[0m "
+                               : "receive into \xe2\x80\xba\033[0m ");
     if (c->tui.rename_len == 0) {
         ob_cstr(th(c, ZT_ROLE_MUTED));
         ob_cstr(c->xfer.sending ? "path   tab complete   esc cancel"

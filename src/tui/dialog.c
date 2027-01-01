@@ -250,8 +250,9 @@ void draw_cmd_popup(zt_ctx *c) {
         {.label = "Log", .heading = true},        {.key = "l", .label = "start or stop"},
         {.key = "n", .label = "rename"},          {.label = "More", .heading = true},
         {.key = "f", .label = "flow control"},    {.key = "u", .label = "send a file"},
-        {.key = "U", .label = "receive a file"},  {.key = "a", .label = "send ctrl+a"},
-        {.key = "o", .label = "settings"},        {.key = "?", .label = "all keys"},
+        {.key = "U", .label = "receive a file"},  {.key = "z", .label = "run a script"},
+        {.key = "a", .label = "send ctrl+a"},     {.key = "o", .label = "settings"},
+        {.key = "?", .label = "all keys"},
     };
     c->tui.dialog_page = 0;
     draw_dialog(c, "commands", ROWS(rows), 2, 0, "press a key   esc cancel");
@@ -446,6 +447,7 @@ void draw_keybind_popup(zt_ctx *c) {
         {.key = "b", .label = "send break"},
         {.key = "w", .label = "DTR and RTS"},
         {.key = "u U", .label = "send, get file"},
+        {.key = "z", .label = "run a script"},
         {.key = "a", .label = "send ctrl+a"},
         {.key = "A", .label = "find baud rate"},
         {.key = "f", .label = "flow control"},

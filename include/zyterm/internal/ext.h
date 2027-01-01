@@ -51,6 +51,21 @@ void hooks_on_event(zt_ctx *c, int event);
 void hooks_reap(zt_ctx *c);
 /** Free all hook resources. */
 void hooks_free(zt_ctx *c);
+/* ── ext/script.c ──────────────────────────────────────────────────────── */
+/** Parse @p path and start it. Errors go to stderr as file:line: message. */
+int script_start(zt_ctx *c, const char *path);
+/** End it. @p why is the reason shown, NULL to end quietly. */
+void script_stop(zt_ctx *c, const char *why);
+/** Run until the script has to wait. Never blocks. */
+void script_tick(zt_ctx *c);
+/** Device output, normalised. */
+void script_rx(zt_ctx *c, const unsigned char *buf, size_t n);
+/** Milliseconds until script_tick() is due, -1 when no script runs. */
+int  script_due_ms(const zt_ctx *c);
+bool script_where(const zt_ctx *c, char *out, size_t cap);
+/** --script-check: exit status 0 or 1. */
+int script_check(const char *path);
+
 /* ── ext/profile.c ─────────────────────────────────────────────────────── */
 int profile_load(zt_ctx *c, const char *name);
 int profile_save(zt_ctx *c, const char *name);

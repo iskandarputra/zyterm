@@ -62,6 +62,7 @@ OBJ_SUBDIRS := $(sort $(dir $(OBJECTS)))
 
 PREFIX   ?= /usr/local
 BINDIR   ?= $(PREFIX)/bin
+DATADIR  ?= $(PREFIX)/share
 MANDIR   ?= $(PREFIX)/share/man
 BASHCOMPDIR ?= $(PREFIX)/share/bash-completion/completions
 ZSHCOMPDIR  ?= $(PREFIX)/share/zsh/site-functions
@@ -104,6 +105,8 @@ install: $(BIN)
 	    $(DESTDIR)$(ZSHCOMPDIR)/_zyterm
 	install -Dm644 contrib/completions/zyterm.fish \
 	    $(DESTDIR)$(FISHCOMPDIR)/zyterm.fish
+	install -d $(DESTDIR)$(DATADIR)/zyterm/scripts
+	install -m644 contrib/scripts/*.zs $(DESTDIR)$(DATADIR)/zyterm/scripts/
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/$(BIN) \
@@ -111,6 +114,8 @@ uninstall:
 	      $(DESTDIR)$(BASHCOMPDIR)/zyterm \
 	      $(DESTDIR)$(ZSHCOMPDIR)/_zyterm \
 	      $(DESTDIR)$(FISHCOMPDIR)/zyterm.fish
+	rm -f $(patsubst contrib/scripts/%,$(DESTDIR)$(DATADIR)/zyterm/scripts/%,$(wildcard contrib/scripts/*.zs))
+	-rmdir $(DESTDIR)$(DATADIR)/zyterm/scripts $(DESTDIR)$(DATADIR)/zyterm 2>/dev/null
 
 # ── docs / tidy ──────────────────────────────────────────────────────────────
 docs:

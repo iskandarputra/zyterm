@@ -42,6 +42,10 @@ const char *xfer_proto_name(zt_xfer_proto p);
 int xfer_run(zt_ctx *c, zt_xfer_proto proto, bool send, const char *path);
 /** --send / --receive without the interface: exit status 0 or 1. */
 int run_transfer(zt_ctx *c, zt_xfer_proto proto, bool send, const char *path);
+/** For scripts: send and close the progress dialog again. */
+int xfer_send_file(zt_ctx *c, int proto, const char *path);
+/** Ctrl+A z: ask for a script. */
+void script_prompt(zt_ctx *c);
 /* The Ctrl+A u / U prompts. */
 void xfer_prompt(zt_ctx *c, bool send);
 void xfer_key(zt_ctx *c, const unsigned char *buf, size_t n);

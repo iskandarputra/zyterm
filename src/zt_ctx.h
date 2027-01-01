@@ -561,6 +561,11 @@ typedef struct zt_ctx {
         /* event hooks (--on-match / --on-connect / --on-disconnect).
          * Opaque to ctx consumers; managed entirely by ext/hooks.c. */
         void *hooks;
+
+        /* --script / Ctrl+A z, ext/script.c */
+        struct zt_script *script;        /**< The running one, or NULL.         */
+        int               script_rc;     /**< Exit status of the last one.      */
+        char              script_at[64]; /**< "file:line" for the status bar.  */
     } ext;
 
     struct {
@@ -577,6 +582,7 @@ typedef struct zt_ctx {
         /* The prompt that starts one (Ctrl+A u / U): 1 path, 2 protocol. */
         int  ask;
         char path[PATH_MAX_LEN];
+        bool ask_script; /**< The prompt asks for a script to run.        */
     } xfer;
 
     struct {
@@ -612,6 +618,8 @@ typedef struct zt_ctx {
         /* Wait inside a file transfer: poll @p p while the keyboard, screen and
          * services stay served. >0 ready, 0 nothing for @p ms, -1 cancelled. */
         int (*io_wait)(struct zt_ctx *c, struct pollfd *p, size_t n, int ms);
+        /* Send a file for a script; proto as in zt_xfer_proto. 0, or -1 and xfer.err. */
+        int (*send_file)(struct zt_ctx *c, int proto, const char *path);
     } core;
 } zt_ctx;
 

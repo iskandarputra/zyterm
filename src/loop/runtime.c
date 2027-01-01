@@ -77,6 +77,7 @@ static void rx_ingest(zt_ctx *c, const unsigned char *buf, size_t n) {
         n -= in;
         size_t k = rx_normalise(c, &p, in, tb, eb);
         if (k == 0) continue;
+        if (c->ext.script) script_rx(c, p, k);
         if (c->net.http_fd >= 0) http_broadcast(c, p, k);
         if (c->net.session_fd >= 0) session_broadcast(c, p, k);
         if (c->tui.full)
@@ -90,8 +91,11 @@ static void rx_ingest(zt_ctx *c, const unsigned char *buf, size_t n) {
     }
 }
 
-void rx_deliver(zt_ctx *c, const unsigned char *buf, size_t n) {
-    rx_ingest(c, buf, n);
+static void dump_sink(zt_ctx *c, const unsigned char *buf, size_t n);
+
+void        rx_deliver(zt_ctx *c, const unsigned char *buf, size_t n) {
+    /* A file sent by a script under --dump: the rest is still the capture. */
+    (!zt_g_ui_active && c->ext.script ? dump_sink : rx_ingest)(c, buf, n);
 }
 
 void rx_ring_ingest(zt_ctx *c, size_t max) {
@@ -210,6 +214,13 @@ void services_tick(zt_ctx *c) {
     if (c->net.session_fd >= 0) session_tick(c);
     if (c->ext.profile_inotify_fd > 0) profile_watch_tick(c);
     if (c->ext.hooks) hooks_reap(c);
+    if (c->ext.script) {
+        char was[sizeof c->ext.script_at];
+        memcpy(was, c->ext.script_at, sizeof was);
+        script_tick(c);
+        if (!script_where(c, c->ext.script_at, sizeof was)) c->ext.script_at[0] = '\0';
+        if (strcmp(was, c->ext.script_at)) c->tui.ui_dirty = true;
+    }
 }
 
 #define FRAME_MS 16
@@ -268,8 +279,9 @@ static int loop_timeout_ms(const zt_ctx *c) {
         double left = FRAME_MS - paint_age_ms(c);
         ms          = left > 0 ? (int)left + 1 : 0;
     }
-    int due = profile_watch_due_ms(c);
-    return due >= 0 && due < ms ? due : ms;
+    int due = profile_watch_due_ms(c), script = script_due_ms(c);
+    if (due >= 0 && due < ms) ms = due;
+    return script >= 0 && script < ms ? script : ms;
 }
 
 /* Two quiet lines at the top of a session: what we are attached to, and the keys
@@ -432,6 +444,7 @@ static void dump_sink(zt_ctx *c, const unsigned char *buf, size_t n) {
             zt_g_quit = 1; /* reader went away (`| head`) or disk full */
             return;
         }
+        if (c->ext.script) script_rx(c, p, k);
         if (!c->ext.hooks) continue;
         for (size_t i = 0; i < k; i++) {
             if (p[i] == '\n' || s_dump_line.len == sizeof s_dump_line.buf) {
@@ -448,7 +461,8 @@ int run_dump(zt_ctx *c, int seconds) {
     now(&c->core.t_start);
     struct timespec deadline = c->core.t_start;
     if (seconds > 0) deadline.tv_sec += seconds;
-    int rc          = 0;
+    int  rc         = 0;
+    bool scripted   = c->ext.script != NULL;
     s_dump_line.len = 0;
 
     while (!zt_g_quit) {
@@ -459,6 +473,12 @@ int run_dump(zt_ctx *c, int seconds) {
             double rem = ts_diff_sec(&deadline, &t);
             if (rem <= 0) break;
             timeout_ms = (int)(rem * 1000.0) + 1;
+        }
+        if (scripted) { /* the capture ends with its script */
+            script_tick(c);
+            int due = script_due_ms(c);
+            if (due < 0) break;
+            if (timeout_ms < 0 || due < timeout_ms) timeout_ms = due;
         }
         int pr = poll(&pfd, 1, timeout_ms);
         if (pr < 0) {
@@ -473,6 +493,8 @@ int run_dump(zt_ctx *c, int seconds) {
         }
         hooks_reap(c);
     }
+    if (c->ext.script) script_stop(c, zt_g_quit ? "stopped" : "the capture ended first");
+    if (scripted && !rc) rc = c->ext.script_rc;
     if (s_dump_line.len > 0) hooks_on_line(c, s_dump_line.buf, s_dump_line.len);
     struct timespec t;
     now(&t);

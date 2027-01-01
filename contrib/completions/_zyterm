@@ -36,6 +36,8 @@ _zyterm() {
         '--replay-speed[replay speed]:replay-speed:'
         '--rec[record an asciinema cast]:file:_files'
         '--diff[compare two captures]:file:_files'
+        '--script[run a script]:file:_files'
+        '--script-check[check a script and exit]:file:_files'
         '--frame[frame decoder]:frame:(raw cobs slip hdlc lenpfx)'
         '--crc[frame checksum]:crc:(none ccitt ibm crc32)'
         '--http[start the web view on a port]:http:'

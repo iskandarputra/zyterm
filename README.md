@@ -48,7 +48,7 @@ is the `main` branch; the [changelog](CHANGELOG.md) says what is not released ye
 | Full-screen programs on the board (`vi`, menus) |      ✓       |      ✓       |      ✓       |      ✓       |      ✓       |
 | In your distro's repositories                   |      ✓       |      ✓       |      ✓       |      ✓       |      —       |
 | Packaged for macOS (Homebrew)                   |      ✓       |      ✓       |      ✓       |      ✓       |      —       |
-| Scripting, to automate a session                |      ✓       |      ·       |      ·       |      ✓       |      ·       |
+| Scripting, to automate a session                |      ✓       |      ·       |      ·       |      ✓       |      ✓       |
 | Sending and receiving files                     |      ·       |      ·       |      ·       |      ✓       |      ✓       |
 | Setting DTR and RTS by hand                     |      ·       |      ✓       |      —       |      ✓       |      ✓       |
 | RS-485 mode                                     |      ✓       |      —       |      —       |      ✓       |      ✓       |
@@ -79,8 +79,9 @@ Notes on the close calls:
   zyterm's is plain text, and ignores case until you type a capital letter.
 - **RS-485** — zyterm sets the same kernel options as the others and reports the ones a driver
   ignores. It is tested against a simulated driver only, not yet on RS-485 hardware.
-- **Scripting** — `minicom` ships `runscript`, `tio` embeds Lua. `picocom` has `--initstring` and
-  external commands, `screen` has `-X stuff`, zyterm has event hooks and `--filter`.
+- **Scripting** — `minicom` ships `runscript`, `tio` embeds Lua, which is a full language; zyterm has
+  a [small one of its own](docs/reference/SCRIPTING.md). `picocom` has `--initstring` and external
+  commands, `screen` has `-X stuff`.
 - **File transfer** — `tio` has XMODEM and YMODEM built in; `minicom`, `picocom` and `screen` call
   tools such as `lrzsz`. zyterm has both built in too, and runs `lrzsz` for ZMODEM.
 - **Network** — `minicom` opens raw `tcp:` (undocumented), `screen` opens telnet, zyterm does both.
