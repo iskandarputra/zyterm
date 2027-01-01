@@ -9,7 +9,7 @@ _zyterm() {
     local opts="
         --send --receive --protocol
         -b --baud --data --parity --stop --flow --dtr --rts --rs485 --reconnect
-        --no-reconnect --port-glob --match-vid-pid --map-out --map-in --threaded
+        --no-reconnect --no-lock --port-glob --match-vid-pid --map-out --map-in --threaded
         --autobaud
         -l --log --log-max-kb --log-format --tx-ts --mute-dbg --mute-inf --dump
         --replay --replay-speed --pcapng --rec --diff --script --script-check

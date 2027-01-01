@@ -348,10 +348,10 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
             close(c->serial.fd);
             c->serial.fd = -1;
         }
-        if (reconnect_attempt(c) == 0) {
+        if (!c->serial.is_socket && reconnect_attempt(c) == 0) {
             rx_thread_unpause(c);
             set_flash(c, "reconnected to %s", c->serial.device);
-        } else if (c->core.reconnect) {
+        } else if (c->core.reconnect || c->serial.is_socket) {
             /* run_reconnect_loop unpauses on its own success path. */
             run_reconnect_loop(c);
         } else {

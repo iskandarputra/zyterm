@@ -37,6 +37,8 @@ void metrics_tick(zt_ctx *c);
 int zt_unix_path_prepare(const char *path);
 
 /* ── net/session.c ─────────────────────────────────────────────────────── */
+/** Is there a live session called @p name? */
+bool session_running(const char *name);
 /** Listen for viewers under @p name. Fails with EADDRINUSE if it is taken. */
 int session_detach(zt_ctx *c, const char *name);
 /** Open a session in this terminal. @p take: also if another window has it. */

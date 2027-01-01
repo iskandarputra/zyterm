@@ -35,8 +35,16 @@ const char *rs485_parse(zt_ctx *c, const char *opts);
 int serial_apply_lines(zt_ctx *c, char *err, size_t cap);
 /** Put back the RS-485 settings found at the first open. */
 void serial_restore_rs485(zt_ctx *c);
-int  try_reopen_serial(const char *path, unsigned baud, int data_bits, char parity,
-                       int stop_bits, int flow);
+/** Should opening a port lock it against other programs that lock theirs (the
+ *  default)? Without it two programs each get a part of the received data. */
+void serial_use_lock(bool on);
+/** Does a running program hold a lock file for @p path in @p dir? minicom and other
+ *  older programs use those, normally in /var/lock, and ignore flock. */
+bool serial_lock_file_held(const char *dir, const char *path);
+/** Take or drop the lock. Returns -1 with errno EBUSY if another program has it. */
+int serial_lock(int fd, bool lock);
+int try_reopen_serial(const char *path, unsigned baud, int data_bits, char parity,
+                      int stop_bits, int flow);
 
 /* ── serial/tty_stats.c ────────────────────────────────────────────────── */
 void        tty_stats_poll(zt_ctx *c);  /**< per HUD tick. */
@@ -67,7 +75,15 @@ bool transport_is_url(const char *device);
  *  when the scheme requires Telnet IAC escaping (telnet://). Returns the
  *  fd, or -1 on connect failure (errno set). zt_die() on bad URL. */
 int transport_open(const char *url, bool *out_telnet);
-/** Human-readable reason the last @ref transport_open failed. */
+/** The same without blocking, for the reconnect loop: the first call starts the
+ *  attempt on a helper thread, later ones collect it. Returns the fd, or -1 with
+ *  errno EINPROGRESS while it runs and the reason once it failed. */
+int transport_open_async(const char *url);
+/** Readable when transport_open_async() has a result, or -1 with no attempt running. */
+int transport_async_fd(void);
+/** Forget a running attempt. Its socket is closed if it still succeeds. */
+void transport_async_drop(void);
+/** Human-readable reason the last attempt failed. */
 const char *transport_last_error(void);
 
 /** Strip Telnet IAC sequences in-place from an incoming buffer.

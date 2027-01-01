@@ -180,6 +180,16 @@ deadline or is non-blocking, and never depends on a remote peer or child coopera
   The one exception is stopping `sz`/`rz`: at most 3 s, then `SIGKILL`.
   - `where`: `xfer_wait` in `src/loop/xfer.c`, `io_wait` in `src/proto/xmodem.c`.
 
+- **The reconnect loop never looks up a name or connects itself.** It asks `transport_open_async()`, whose
+  helper thread gets a copy of the address and never sees `zt_ctx`. Main and the thread each hold a
+  reference, so main can walk away from a lookup, which can't be cancelled.
+  - `where`: `src/serial/transport.c`; `test_connect` in `tests/unit/test_open.c`. Closed
+    [ZT-079](../tracking/KNOWN_ISSUES.md).
+
+- **Locks are checked before a port is opened, and ours is taken before its settings change.** Code that opens the port while `serial.fd` still is open
+  drops the lock first (`serial_lock(fd, false)`), or zyterm locks itself out.
+  - `where`: `open_tty` in `src/serial/serial.c`, `autobaud_probe` in `src/loop/autobaud.c`.
+
 - **Every byte read from or written to the open port goes through `pcapng_now()` or `pcapng_packet()`,**
   before telnet, EOL or CAN handling. A new `read()` or `write()` on `serial.fd` needs the call too. Each
   packet is written whole or not at all.
@@ -209,7 +219,8 @@ deadline or is non-blocking, and never depends on a remote peer or child coopera
 
 ## 4. Reader thread & fd lifecycle (the SPSC ring)
 
-The optional `--threaded` reader (`src/loop/rx_thread.c`) is the only second thread in the process.
+The optional `--threaded` reader (`src/loop/rx_thread.c`) is the only long-lived second thread of
+the event loop. (The clipboard and the `tcp://` connect helper use short ones that never see `zt_ctx`.)
 Its correctness rests on a strict ownership split and the SPSC memory ordering. See
 [`design/THREADING_AND_RECONNECT.md`](../design/THREADING_AND_RECONNECT.md).
 

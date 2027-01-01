@@ -33,12 +33,20 @@ HOW TO ADD A DEFECT
 
 ## Open
 
-| ID | Sev | Area | Location | Status | What's wrong → fix direction |
-|----|-----|------|----------|--------|------------------------------|
-
-| ZT-079 | ⚪ | blocking-in-loop | `src/serial/transport.c` | open | Each reconnect attempt to a `tcp://` peer resolves and connects on the main thread, so the UI can pause for the connect timeout, or longer on slow DNS → connect asynchronously. |
+None.
 
 ## Resolved
+
+### 2027-01 wave — planning 1.8 (ZT-079, ZT-093 …)
+
+Regression tests: `tests/unit/test_open.c`.
+
+| ID | Sev | Area | Resolution |
+|----|-----|------|------------|
+| ZT-079 | ⚪ | blocking-in-loop | **Fixed** — Each attempt to reconnect to a `tcp://` peer looked up the name and connected on the main thread, so the screen could freeze for seconds. A helper thread does both now. `src/serial/transport.c`, `src/loop/reconnect.c`. |
+| ZT-093 | 🟠 | data loss | **Fixed** — Two programs could open the same port, and each then got a part of the received data. zyterm now takes a `flock` on the port, respects lock files in `/var/lock`, and says when another program has it. A program that checks neither, such as minicom started second, can still open the port. `src/serial/serial.c`. |
+| ZT-094 | 🟠 | memsafety | **Fixed** — `--profile-save` with `--log-format candump` read past the end of a table of names. Reading and writing a profile now share one table per setting. `src/ext/profile.c`. |
+| ZT-095 | ⚪ | data loss | **Fixed** — Saving a profile emptied the old file first, so a full disk left nothing. It is now written to a new file that takes the name. `src/ext/profile.c`. |
 
 ### 2027-01 wave — interface redesign (ZT-080 …)
 
@@ -201,4 +209,4 @@ don't-regress rule in [INVARIANTS.md](../invariants/INVARIANTS.md):
 - **F — Advertised-but-dead code** (ZT-008, ZT-019, ZT-023): the fuzzy finder is wired and bounded;
   the OSC 8 rewrite + its inert toggle were removed (2026-07-04) → [STATUS.md](STATUS.md).
 
-_Last updated: 2027-01-01 — ZT-078 and ZT-080 … ZT-092 fixed; ZT-079 open._
+_Last updated: 2027-01-01 — ZT-079 and ZT-093 … ZT-095 fixed; none open._

@@ -30,6 +30,22 @@
 
 /* ------------------------------ reconnect -------------------------------- */
 
+/* Why the last attempt failed, if it is something the operator can act on. Empty
+ * while the device is simply not there. */
+static char s_why[160];
+
+static void note_failure(zt_ctx *c, int err) {
+    s_why[0] = '\0';
+    errno    = err;
+    if (err == EBUSY)
+        snprintf(s_why, sizeof s_why, "in use by another program");
+    else if (c->serial.is_socket)
+        snprintf(s_why, sizeof s_why, "%s", transport_last_error());
+    else if (err == EACCES)
+        snprintf(s_why, sizeof s_why, "no permission to open it");
+    errno = err;
+}
+
 /* Best-effort reopen: single attempt (run_interactive retries with poll timeout).
  *
  * PRECONDITION: callers must ensure the RX worker (if any) is suspended
@@ -44,9 +60,16 @@ int reconnect_attempt(zt_ctx *c) {
      * up; without these hints the device path is held fixed. */
     (void)port_rediscover(c);
 
-    int fd = try_reopen_serial(c->serial.device, c->serial.baud, c->serial.data_bits,
-                               c->serial.parity, c->serial.stop_bits, c->serial.flow);
-    if (fd < 0) return -1;
+    /* A socket connects on a helper thread: a name lookup can take many seconds
+     * (ZT-079). Until it is done this fails with EINPROGRESS. */
+    int fd = c->serial.is_socket
+                 ? transport_open_async(c->serial.device)
+                 : try_reopen_serial(c->serial.device, c->serial.baud, c->serial.data_bits,
+                                     c->serial.parity, c->serial.stop_bits, c->serial.flow);
+    if (fd < 0) {
+        if (errno != EINPROGRESS) note_failure(c, errno);
+        return -1;
+    }
     c->serial.fd = fd;
     /* New stream: a half-received frame, escape or character from before the
      * drop must not swallow or corrupt the first new bytes. */
@@ -75,12 +98,14 @@ void draw_disconnect_popup(zt_ctx *c, int dots) {
     const zt_row rows[] = {
         {.label = "waiting for", .value = wait},
         {.label = "speed", .value = line},
+        {.label = "problem", .value = s_why},
     };
     /* Cold start (never connected) vs. a mid-session drop get different
      * wording so the modal never claims a link was "lost" that never existed. */
     c->tui.dialog_page = 0;
-    draw_dialog(c, c->tui.never_connected ? "no device yet" : "link lost", rows, 2, 1,
-                visible_len(c->serial.device) + 20, "ctrl+a r retry now   ctrl+a x quit");
+    draw_dialog(c, c->tui.never_connected ? "no device yet" : "link lost", rows,
+                s_why[0] ? 3 : 2, 1, visible_len(c->serial.device) + 20,
+                "ctrl+a r retry now   ctrl+a x quit");
     ob_flush();
 }
 
@@ -138,6 +163,8 @@ void run_reconnect_loop(zt_ctx *c) {
 
     struct timespec last_try;
     now(&last_try);
+    s_why[0] = '\0';
+    if (c->serial.is_socket) (void)reconnect_attempt(c); /* only starts it */
     while (!zt_g_quit) {
         if (zt_g_winch) {
             zt_g_winch = 0;
@@ -150,8 +177,9 @@ void run_reconnect_loop(zt_ctx *c) {
         }
         /* Services stay up while the device is away: a browser or an attached
          * session keeps working, and metrics can report the outage. */
-        struct pollfd   p[48] = {{.fd = zt_keys_fd(c), .events = POLLIN}};
-        size_t          np    = 1 + services_poll_fds(c, p + 1, sizeof p / sizeof p[0] - 1);
+        struct pollfd   p[48] = {{.fd = zt_keys_fd(c), .events = POLLIN},
+                                 {.fd = transport_async_fd(), .events = POLLIN}};
+        size_t          np    = 2 + services_poll_fds(c, p + 2, sizeof p / sizeof p[0] - 2);
         struct timespec t;
         now(&t);
         int left = ZT_RECONNECT_MS - (int)(ts_diff_sec(&t, &last_try) * 1000.0);
@@ -163,7 +191,8 @@ void run_reconnect_loop(zt_ctx *c) {
         services_tick(c);
         now(&t);
         /* Service traffic alone must not speed up the retry cadence. */
-        if (pr > 0 && !p[0].revents && ts_diff_sec(&t, &last_try) * 1000.0 < ZT_RECONNECT_MS) {
+        if (pr > 0 && !p[0].revents && !p[1].revents &&
+            ts_diff_sec(&t, &last_try) * 1000.0 < ZT_RECONNECT_MS) {
             ob_flush();
             continue;
         }
@@ -225,6 +254,7 @@ void run_reconnect_loop(zt_ctx *c) {
             return;
         }
     }
+    transport_async_drop();
     c->tui.popup_active = false;
     c->tui.disconnected = false;
     /* User quit mid-disconnect: leave the worker stopped — main is on

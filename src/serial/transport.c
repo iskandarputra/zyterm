@@ -39,6 +39,9 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdatomic.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -100,16 +103,18 @@ static int parse_url(const char *url, char *scheme, size_t scs, char *host, size
  * here: the reconnect loop calls this too, and dying on a DNS hiccup there threw
  * away a live session that only had to wait (ZT-060). setup_serial() turns this
  * text into the fatal startup diagnostic. */
-static char s_last_error[384];
+#define ERR_CAP 384
+static char s_last_error[ERR_CAP];
 
 const char *transport_last_error(void) {
     return s_last_error[0] ? s_last_error : strerror(errno);
 }
 
-__attribute__((format(printf, 2, 3))) static int fail(int err, const char *fmt, ...) {
+__attribute__((format(printf, 3, 4))) static int fail(char why[ERR_CAP], int err,
+                                                      const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
-    vsnprintf(s_last_error, sizeof s_last_error, fmt, ap);
+    vsnprintf(why, ERR_CAP, fmt, ap);
     va_end(ap);
     errno = err;
     return -1;
@@ -139,20 +144,18 @@ static int wait_connected(int fd) {
     }
 }
 
-int transport_open(const char *url, bool *out_telnet) {
+/* Runs on the helper thread too: no zt_ctx, and nothing static. */
+static int open_url(const char *url, char why[ERR_CAP]) {
     char scheme[16], host[256], port[16];
-    s_last_error[0] = '\0';
+    why[0] = '\0';
     if (parse_url(url, scheme, sizeof scheme, host, sizeof host, port, sizeof port) < 0)
-        return fail(EINVAL, "bad transport URL: %s (expected scheme://host:port)", url);
+        return fail(why, EINVAL, "bad transport URL: %s (expected scheme://host:port)", url);
 
     if (!strcmp(scheme, "rfc2217"))
-        return fail(EINVAL,
+        return fail(why, EINVAL,
                     "rfc2217:// is not yet implemented; "
                     "for now use 'ser2net' in raw mode and connect with tcp://%s:%s",
                     host, port);
-
-    bool telnet = (strcmp(scheme, "telnet") == 0);
-    if (out_telnet) *out_telnet = telnet;
 
     struct addrinfo hints = {0}, *res = NULL;
     hints.ai_family   = AF_UNSPEC;
@@ -161,8 +164,8 @@ int transport_open(const char *url, bool *out_telnet) {
     /* EAI_AGAIN (resolver unreachable) may clear up; anything else — unknown
      * host, bad service — is a configuration error the operator must see. */
     if (rc != 0)
-        return fail(rc == EAI_AGAIN ? EHOSTUNREACH : EINVAL, "%s://%s:%s: %s", scheme, host,
-                    port, gai_strerror(rc));
+        return fail(why, rc == EAI_AGAIN ? EHOSTUNREACH : EINVAL, "%s://%s:%s: %s", scheme,
+                    host, port, gai_strerror(rc));
 
     int fd         = -1;
     int last_errno = 0;
@@ -206,6 +209,108 @@ int transport_open(const char *url, bool *out_telnet) {
     int fl = fcntl(fd, F_GETFL, 0);
     if (fl >= 0) (void)fcntl(fd, F_SETFL, fl | O_NONBLOCK);
 
+    return fd;
+}
+
+int transport_open(const char *url, bool *out_telnet) {
+    if (out_telnet) *out_telnet = strncmp(url, "telnet://", 9) == 0;
+    return open_url(url, s_last_error);
+}
+
+/* ── the same on a helper thread ──────────────────────────────────────── */
+
+/* One attempt. Main and the thread each hold a reference, and whoever lets go last
+ * closes and frees everything, so main can walk away from a name lookup, which
+ * cannot be cancelled. The fields are written before the byte goes into the pipe
+ * and read after it came out. */
+typedef struct {
+    atomic_int refs;
+    int        done[2];
+    int        fd, err;
+    char       why[ERR_CAP];
+    char       url[];
+} attempt;
+
+static attempt *s_attempt;
+
+static void     attempt_release(attempt *a) {
+    if (atomic_fetch_sub(&a->refs, 1) != 1) return;
+    if (a->fd >= 0) close(a->fd);
+    close(a->done[0]);
+    close(a->done[1]);
+    free(a);
+}
+
+static void *attempt_main(void *arg) {
+    attempt *a = arg;
+    a->fd      = open_url(a->url, a->why);
+    a->err     = a->fd < 0 ? errno : 0;
+    while (write(a->done[1], "", 1) < 0 && errno == EINTR) {}
+    attempt_release(a);
+    return NULL;
+}
+
+static int attempt_start(const char *url) {
+    size_t   n = strlen(url) + 1;
+    attempt *a = calloc(1, sizeof *a + n);
+    if (!a) return -1;
+    memcpy(a->url, url, n);
+    a->fd = -1;
+    atomic_init(&a->refs, 2);
+    if (zt_pipe2(a->done, O_CLOEXEC) != 0) {
+        free(a);
+        return -1;
+    }
+    pthread_t      t;
+    pthread_attr_t at;
+    sigset_t       saved;
+    pthread_attr_init(&at);
+    pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
+    zt_thread_sigmask_begin(&saved);
+    int rc = pthread_create(&t, &at, attempt_main, a);
+    zt_thread_sigmask_end(&saved);
+    pthread_attr_destroy(&at);
+    if (rc != 0) {
+        atomic_store(&a->refs, 1);
+        attempt_release(a);
+        errno = rc;
+        return -1;
+    }
+    s_attempt = a;
+    return 0;
+}
+
+int transport_async_fd(void) {
+    return s_attempt ? s_attempt->done[0] : -1;
+}
+
+void transport_async_drop(void) {
+    if (s_attempt) attempt_release(s_attempt);
+    s_attempt = NULL;
+}
+
+__attribute__((constructor)) static void attempt_register_embed_reset(void) {
+    zt_register_embed_reset(transport_async_drop);
+}
+
+int transport_open_async(const char *url) {
+    attempt *a = s_attempt;
+    if (!a) {
+        if (attempt_start(url) == 0) errno = EINPROGRESS;
+        return -1;
+    }
+    struct pollfd p = {.fd = a->done[0], .events = POLLIN};
+    if (zt_poll(&p, 1, 0) <= 0) {
+        errno = EINPROGRESS;
+        return -1;
+    }
+    char b;
+    (void)!read(a->done[0], &b, 1);
+    int fd = a->fd, err = a->err;
+    a->fd = -1;
+    memcpy(s_last_error, a->why, sizeof s_last_error);
+    transport_async_drop();
+    errno = err;
     return fd;
 }
 

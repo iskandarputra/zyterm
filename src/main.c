@@ -136,6 +136,7 @@ static void usage(const char *a0) {
     help_cont(fp, tty, "rx-during-tx, delay-before=<ms>, delay-after=<ms>");
     help_row(fp, tty, NULL, "--reconnect", "", "auto-reopen on hang-up (default ON)");
     help_row(fp, tty, NULL, "--no-reconnect", "", "exit on serial hang-up");
+    help_row(fp, tty, NULL, "--no-lock", "", "open a port another program has locked");
     help_row(fp, tty, NULL, "--port-glob", "<pat>", "re-resolve device on each reconnect");
     help_cont(fp, tty, "e.g. \"/dev/ttyUSB*\"; <DEVICE> becomes optional");
     help_row(fp, tty, NULL, "--match-vid-pid", "<V:P>",
@@ -404,17 +405,18 @@ int zyterm_main(int argc, char **argv) {
     c.serial.parity        = 'n';
     c.serial.stop_bits     = 1;
     c.serial.flow          = 0;
-    c.core.reconnect       = true; /* auto-reconnect on hang-up by default */
-    c.core.replay_speed    = 1.0;
-    c.log.line_start       = true;
-    c.proto.tx_line_start  = true;
-    c.tui.mouse_tracking   = true; /* on → zyterm captures mouse so the wheel
-                                    * scrolls scrollback AND click-drag does
-                                    * an in-app text selection (copied to
-                                    * the system clipboard via OSC 52 on
-                                    * release). Toggle OFF with Ctrl+A m
-                                    * to fall back to the host terminal's
-                                    * native selection (no app-level wheel). */
+    serial_use_lock(true);
+    c.core.reconnect      = true; /* auto-reconnect on hang-up by default */
+    c.core.replay_speed   = 1.0;
+    c.log.line_start      = true;
+    c.proto.tx_line_start = true;
+    c.tui.mouse_tracking  = true; /* on → zyterm captures mouse so the wheel
+                                   * scrolls scrollback AND click-drag does
+                                   * an in-app text selection (copied to
+                                   * the system clipboard via OSC 52 on
+                                   * release). Toggle OFF with Ctrl+A m
+                                   * to fall back to the host terminal's
+                                   * native selection (no app-level wheel). */
     theme_init(&c);
     c.proto.color_on      = true;
     c.proto.osc52_enabled = true;   /* on \u2192 in-app selection copies straight to
@@ -460,6 +462,7 @@ int zyterm_main(int argc, char **argv) {
         OPT_PROTOCOL,
         OPT_RECONNECT,
         OPT_NO_RECONNECT,
+        OPT_NO_LOCK,
         OPT_WATCH,
         OPT_WATCH_BEEP,
         OPT_LOG_MAX,
@@ -527,6 +530,7 @@ int zyterm_main(int argc, char **argv) {
         {"protocol", required_argument, NULL, OPT_PROTOCOL},
         {"reconnect", no_argument, NULL, OPT_RECONNECT},
         {"no-reconnect", no_argument, NULL, OPT_NO_RECONNECT},
+        {"no-lock", no_argument, NULL, OPT_NO_LOCK},
         {"watch", required_argument, NULL, OPT_WATCH},
         {"watch-beep", no_argument, NULL, OPT_WATCH_BEEP},
         {"log-max-kb", required_argument, NULL, OPT_LOG_MAX},
@@ -643,6 +647,7 @@ int zyterm_main(int argc, char **argv) {
             break;
         case OPT_RECONNECT: c.core.reconnect = true; break;
         case OPT_NO_RECONNECT: c.core.reconnect = false; break;
+        case OPT_NO_LOCK: serial_use_lock(false); break;
         case OPT_WATCH: {
             if (c.log.watch_count >= ZT_WATCH_MAX)
                 zt_die("zyterm: too many --watch (max %d)", ZT_WATCH_MAX);
@@ -981,6 +986,10 @@ int zyterm_main(int argc, char **argv) {
      * dying, mirroring the hot-unplug behaviour. Any other failure (bad perms,
      * not a TTY, --no-reconnect) falls through to setup_serial() for the exact
      * diagnostic + exit. */
+    /* Said first: a running session holds the port too, and "the port is in use"
+     * would be the less helpful of the two. */
+    if (c.net.session_name && !transfer && dump_secs < 0 && session_running(c.net.session_name))
+        zt_die("zyterm: --detach %s: this session is already running", c.net.session_name);
     c.serial.fd = try_reopen_serial(c.serial.device, c.serial.baud, c.serial.data_bits,
                                     c.serial.parity, c.serial.stop_bits, c.serial.flow);
     if (c.serial.fd < 0) {

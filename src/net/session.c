@@ -62,14 +62,20 @@ static int session_connect(const char *path) {
     return -1;
 }
 
+bool session_running(const char *name) {
+    char path[sizeof(((struct sockaddr_un *)0)->sun_path)];
+    int  fd = session_path(name, path, sizeof path) == 0 ? session_connect(path) : -1;
+    if (fd < 0) return false;
+    close(fd);
+    return true;
+}
+
 int session_detach(zt_ctx *c, const char *name) {
     if (!c || !name || c->net.session_fd >= 0) return -1;
     char path[sizeof(((struct sockaddr_un *)0)->sun_path)];
     if (session_path(name, path, sizeof path) != 0) return -1;
     /* Only a dead socket may be replaced, never a session that runs. */
-    int live = session_connect(path);
-    if (live >= 0) {
-        close(live);
+    if (session_running(name)) {
         errno = EADDRINUSE;
         return -1;
     }

@@ -52,7 +52,8 @@ and `--profile-save` modes.
 | `--receive` | `<path>` | — | Receive, then exit 0 or 1. `<path>` is a directory; with `--protocol xmodem`, which carries no name, it is the file to create. Existing files are never replaced: YMODEM and ZMODEM pick a new name, XMODEM refuses. |
 | `--protocol` | `<name>` | `ymodem` | `ymodem`, `xmodem` or `zmodem` for the two options above. ZMODEM runs `sz` / `rz` from the `lrzsz` package. |
 | `--reconnect` | — | **ON** | Auto-reopen on hang-up. This is the default; the flag is for overriding a profile (`src/main.c:505`). |
-| `--no-reconnect` | — | — | Exit on serial hang-up instead of reopening (`src/main.c:506`). |
+| `--no-reconnect` | — | — | Exit on serial hang-up instead of reopening. |
+| `--no-lock` | — | — | Open the port even if another program has locked it, and do not lock it. By default zyterm takes a `flock` on the port and respects the lock files minicom leaves in `/var/lock`, because two programs on one port each get a part of the data. Programs that check neither, such as esptool and minicom, can still open a port zyterm has. |
 | `--port-glob` | `<pat>` | — | Re-resolve the device on every reconnect, e.g. `"/dev/ttyUSB*"`. Makes `<DEVICE>` optional (`src/main.c:635`, `:713`). |
 | `--match-vid-pid` | `<V:P>` | — | Filter discovered ports by USB vendor:product in **hex**, e.g. `0403:6001` (FT232R), `1a86:7523` (CH340). Each half must fit in 16 bits (`src/main.c:636`). Linux only. |
 
