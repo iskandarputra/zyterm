@@ -54,6 +54,17 @@ void cast_record_o(const unsigned char *buf, size_t n);
 /** Flush buffered events and close the file. Safe to call multiple times. */
 void cast_record_close(zt_ctx *c);
 
+/* ── log/pcapng.c ──────────────────────────────────────────────────────── */
+/** --pcapng: start a file for Wireshark, or a new section in one. -1 with errno;
+ *  EEXIST when @p path is something else. */
+int pcapng_open(zt_ctx *c, const char *path);
+/** One packet: the bytes that left (@p tx) or arrived at @p t (CLOCK_REALTIME).
+ *  Stops with a notice when the disk is full. */
+void pcapng_packet(zt_ctx *c, bool tx, const struct timespec *t, const unsigned char *buf,
+                   size_t n);
+void pcapng_now(zt_ctx *c, bool tx, const unsigned char *buf, size_t n);
+void pcapng_close(zt_ctx *c);
+
 /* ── log/scrollback.c ──────────────────────────────────────────────────── */
 /* Storage only — the line ring. The viewport/selection API is in tui.h
  * (tui/scrollback_view.c). */

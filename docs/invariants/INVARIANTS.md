@@ -180,6 +180,11 @@ deadline or is non-blocking, and never depends on a remote peer or child coopera
   The one exception is stopping `sz`/`rz`: at most 3 s, then `SIGKILL`.
   - `where`: `xfer_wait` in `src/loop/xfer.c`, `io_wait` in `src/proto/xmodem.c`.
 
+- **Every byte read from or written to the open port goes through `pcapng_now()` or `pcapng_packet()`,**
+  before telnet, EOL or CAN handling. A new `read()` or `write()` on `serial.fd` needs the call too. Each
+  packet is written whole or not at all.
+  - `where`: `src/log/pcapng.c`, `runtime.c`, `send.c`, `xmodem.c`; `tests/unit/test_pcapng.c`.
+
 - **`--can` never sends a frame unless `tx` was given,** and nothing typed or scripted reaches the adapter
   as a command. `can_tx()` takes everything that goes through `direct_send` and `trickle_send`.
   - `where`: `src/proto/can.c`; `tests/unit/test_can.c`, `tests/fuzz/fuzz_can.c`.

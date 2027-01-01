@@ -34,6 +34,7 @@ _zyterm() {
         '--dump[capture to stdout for N seconds]:dump:'
         '--replay[replay a capture]:file:_files'
         '--replay-speed[replay speed]:replay-speed:'
+        '--pcapng[record for Wireshark]:file:_files'
         '--rec[record an asciinema cast]:file:_files'
         '--diff[compare two captures]:file:_files'
         '--script[run a script]:file:_files'

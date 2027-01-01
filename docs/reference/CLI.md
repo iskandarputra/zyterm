@@ -65,6 +65,7 @@ Reconnect is on by default; see [ADR-0004](../decisions/0004-reconnect-on-by-def
 | `-l`, `--log` | `<file>` | — | Append RX log with ms timestamps; opened `O_WRONLY\|O_CREAT\|O_APPEND` (`src/main.c:720`). `Ctrl+A l` toggles an auto-named `zyterm-YYYYMMDD-NNN.txt` at runtime. |
 | `--log-max-kb` | `<N>` | — | Rotate to `<file>.1` once the log exceeds N KB. `atol`, must be > 0 (`src/main.c:514`). |
 | `--log-format` | `<text\|json\|raw>` | `text` | Log encoding. `text` adds a timestamp per line; `json` is NDJSON records only; `raw` is the bytes exactly as received. `candump` (with `--can`): one frame per line as `candump -l` writes it, for canplayer, cantools and SavvyCAN. |
+| `--pcapng` | `<file>` | off | Record the bytes in both directions, with time and modem lines, for Wireshark ([guide](../guide/wireshark.md)). An existing pcapng file is continued; any other file is refused. Not with `--replay`. |
 | `--tx-ts` | — | off | Also write TX to the log with a `-> ` prefix (`src/main.c:520`). |
 | `--mute-dbg` | — | off | Hide `<dbg>`-level lines from the live view and scrollback; log files and hooks still get them. |
 | `--mute-inf` | — | off | Hide `<inf>`-level lines from the live view and scrollback; log files and hooks still get them. |
