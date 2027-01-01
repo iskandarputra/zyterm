@@ -57,6 +57,26 @@ const char *tty_stats_modem_str(unsigned mask, char *buf, size_t cap);
  *  no USB ancestor (e.g. a real UART or a PTY). */
 int port_match_vid_pid(const char *device_path, uint16_t vid, uint16_t pid);
 
+/** A serial port and what its USB adapter says about itself. The texts come from
+ *  the device; they hold printable ASCII only. */
+typedef struct {
+    char     path[256];
+    char     product[64], maker[64], serial[64];
+    char     socket[32]; /**< USB socket it is plugged into, e.g. "1-4.2".    */
+    uint16_t vid, pid;   /**< 0 when it is not a USB adapter.                 */
+    int      iface;      /**< USB interface number, -1 if unknown.            */
+    bool     usable;     /**< This user may open it.                          */
+} zt_port;
+
+/** Fill @p out with the ports that exist, USB adapters first. Opens none of them:
+ *  that can restart a board. Returns how many. */
+int  port_list(zt_port *out, int max);
+void port_describe(const char *path, zt_port *p);
+/** "CP2102 USB to UART, Silicon Labs  #0001" */
+const char *port_title(const zt_port *p, char *buf, size_t cap);
+/** For tests: read another folder than /sys/class/tty and /dev. NULL resets. */
+void port_set_roots(const char *sys, const char *dev);
+
 /** Find the first device matching @c glob_pat (e.g. `/dev/ttyUSB*`) and,
  *  if @c vid is non-zero, the given USB vendor:product. Returns a malloc'd
  *  path the caller must free, or NULL when nothing matches. */

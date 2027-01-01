@@ -31,6 +31,7 @@ a render path that treats device bytes as untrusted.
 What you get:
 
 - **An input bar the device can't scroll over** — ANSI scroll regions split HUD, output and prompt into three zones. `--threaded` adds an optional reader draining into a lock-free ring, for rates the main loop can't keep up with.
+- **Port list** — Plain `zyterm` lists the serial ports with the name of each adapter. Plug one in and it appears.
 - **Scrollback search** — `Ctrl+A` then `/`. Plain text, not regex. Ignores case unless you type a capital.
 - **Live status bar** — Device, speed, throughput and a sparkline. Bytes lost by the `--threaded` reader are counted here rather than swallowed. On a narrow terminal the least important items make room.
 - **Calm colours** — One accent colour, and amber or red only when something needs attention. `--theme light` and `--theme mono` are there too, and `NO_COLOR` is respected.
@@ -104,7 +105,7 @@ make
 ./zyterm /dev/ttyUSB0 -b 115200
 ```
 
-Swap `/dev/ttyUSB0` for your port: `ls /dev/ttyUSB* /dev/ttyACM*` on Linux, `ls /dev/cu.*` on macOS.
+Don't know your port? Run `./zyterm` without one and choose it from a list.
 
 To quit, press `Ctrl+A` then `q` (or `x`).
 

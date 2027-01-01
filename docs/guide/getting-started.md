@@ -49,7 +49,12 @@ non-standard rates work too (`src/main.c:280`). Frame format defaults to 8 data
 bits, no parity, 1 stop bit, no flow control; override with `--data`, `--parity`,
 `--stop`, and `--flow` if your device needs something else.
 
-Don't know the node? Let zyterm discover it:
+Don't know the node? Start `./zyterm` without one. It lists the serial ports with the name of
+each adapter; arrow keys or a number choose, Enter connects. An adapter you plug in while the
+list is open appears in it, which also tells two equal ones apart. Nothing is opened until you
+choose, so no board restarts.
+
+`./zyterm --list` prints the same list. In a script, let zyterm find the port:
 
 ```sh
 ./zyterm --port-glob '/dev/ttyUSB*'              # first match wins

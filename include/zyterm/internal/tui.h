@@ -83,6 +83,13 @@ void selection_finish(zt_ctx *c); /**< Release -> build text + OSC 52 copy. */
 void selection_clear(zt_ctx *c);
 void selection_copy(zt_ctx *c); /**< Re-copy current selection (right-click). */
 
+/* ── tui/picker.c ──────────────────────────────────────────────────────── */
+/** Let the operator choose a port. Uses the terminal on fds 0 and 1 and gives it
+ *  back. Returns the path (caller frees), or NULL if they quit. */
+char *port_pick(zt_ctx *c);
+/** The `--list` output: one port per line. Returns the exit status. */
+int port_print_list(void);
+
 /* ── tui/fuzzy.c ───────────────────────────────────────────────────────── */
 void fuzzy_enter(zt_ctx *c);
 void fuzzy_exit(zt_ctx *c);
