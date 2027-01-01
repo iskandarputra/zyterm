@@ -100,10 +100,11 @@ bool fuzzy_handle(zt_ctx *c, unsigned char k) {
 void fuzzy_draw(zt_ctx *c) {
     if (!c || !c->tui.fuzzy_mode) return;
     const char *hit = history_at(c, c->tui.fuzzy_selected);
-    char        line1[256], line2[256];
-    snprintf(line1, sizeof line1, "  query: %s", c->tui.fuzzy_buf);
-    snprintf(line2, sizeof line2, "  match: %s", hit ? hit : "(no match)");
-    const char *body[] = {line1, line2};
-    draw_dialog(c, "\xef\x80\x82", " FUZZY ", "\x1b[38;5;141m", body, 2,
-                "[Enter] select  [Esc] cancel");
+    char        query[ZT_SEARCH_CAP + 4];
+    snprintf(query, sizeof query, "%s\xe2\x96\x8f", c->tui.fuzzy_buf); /* ▏ */
+    const zt_row rows[] = {
+        {.label = "find", .value = query},
+        {.label = "match", .value = hit ? hit : "nothing"},
+    };
+    draw_dialog(c, "find in history", rows, 2, 1, 58, "enter use   esc cancel");
 }

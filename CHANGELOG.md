@@ -14,6 +14,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New status bar: no background fill, one accent colour, and amber or red only when something
   needs attention. It shows the short device name, line format, a live sparkline and the rate. On a
   narrow terminal the least important items are left out.
+- Pop-ups have a thin border and no fill. The full key list (`Ctrl+A ?`) fits an 80×24 terminal and
+  has pages on smaller ones.
+- Only the log-level tag is coloured, not the whole line. Debug lines are dimmed. Lines the device
+  colours itself are left alone.
+- `--watch` highlights are darker and easier to read, and stay after scrolling.
+- The empty input bar shows which keys are useful right now.
+- Frames are drawn in one go on terminals with synchronized output, so there is less flicker.
 - A thin line separates the status bar from the output on terminals with 12 or more rows.
 - Quieter start-up message, prompts, log-level colours, timestamps, scrollbar and hex dump. Colours
   follow what the terminal supports: truecolor, 256, 16 or none.
@@ -28,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The throughput sparkline and the count of lost `--threaded` bytes, both documented, are now
   actually shown (ZT-081).
 - The search and rename prompts stay visible while you type (ZT-083).
+- The cursor came back hidden after closing a pop-up (ZT-084).
+- The key list was 34 rows tall, so most of it was cut off on a 24-row terminal (ZT-085).
+- Settings called the 16-bit CCITT and IBM checks "CRC-8" and "CRC-16", and showed letters on rows
+  where no key works (ZT-086).
+- `--watch` highlights disappeared when the screen was redrawn (ZT-087).
+- Live output no longer draws over the command finder and the bookmark list (ZT-088).
 - The start-up message is included in `--rec` recordings (ZT-082), and the first frame no longer
   shows a nonsense uptime.
 

@@ -454,7 +454,7 @@ static void sig_crash(int s) {
     /* Async-signal-safe emergency cleanup. Same reset ordering as
      * restore_terminal() — reset scroll region on alt-screen first,
      * then leave alt-screen, then reset state on the main buffer. */
-    static const char cleanup[]        = "\033[r"
+    static const char cleanup[]        = "\033[?2026l\033[r"
                                          "\033[?1049l"
                                          "\033[?1006l\033[?1002l\033[?1000l\033[?1004l"
                                          "\033[?2004l"
@@ -597,6 +597,7 @@ void restore_terminal(void) {
          *
          * Reset inventory:
          *   r       reset scroll region (DECSTBM) — on alt screen
+         *   ?2026l  end a frame that was cut short, or the terminal stays frozen
          *   ?1049l  leave alt screen (restores main buffer + cursor)
          *   ?1006l  SGR mouse  off
          *   ?1002l  button-event mouse off
@@ -610,7 +611,7 @@ void restore_terminal(void) {
          *   >       keypad numeric mode (not application)
          *   (B      select ASCII charset for G0 (no DEC line-drawing)
          *   [m      reset SGR attributes */
-        (void)zt_write_cstr(STDOUT_FILENO, "\033[r"
+        (void)zt_write_cstr(STDOUT_FILENO, "\033[?2026l\033[r"
                                            "\033[?1049l"
                                            "\033[?1006l\033[?1002l\033[?1000l\033[?1004l"
                                            "\033[?2004l"

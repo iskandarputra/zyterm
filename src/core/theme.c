@@ -35,16 +35,22 @@ static const char *const kDark[ZT_DEPTH__COUNT][ZT_ROLE__COUNT] = {
                        "\033[0;1m", "\033[0;7m"},
 };
 
-/* One look per --watch slot, so several patterns stay tellable apart. */
+/* One look per --watch slot, so several patterns stay tellable apart: a dark tint
+ * that marks the whole line without shouting. Text colour is set as well, because
+ * the tint must stay readable whatever the terminal's own colours are. */
 static const char *const kWatch[ZT_WATCH_MAX] = {
-    "\033[30;103m", /* yellow  */
-    "\033[30;101m", /* red     */
-    "\033[30;102m", /* green   */
-    "\033[30;106m", /* cyan    */
-    "\033[30;105m", /* magenta */
-    "\033[30;104m", /* blue    */
-    "\033[30;47m",  /* white   */
-    "\033[30;100m", /* dim     */
+    "\033[0;38;5;255;48;5;58m",  /* olive  */
+    "\033[0;38;5;255;48;5;52m",  /* red    */
+    "\033[0;38;5;255;48;5;22m",  /* green  */
+    "\033[0;38;5;255;48;5;23m",  /* teal   */
+    "\033[0;38;5;255;48;5;53m",  /* purple */
+    "\033[0;38;5;255;48;5;18m",  /* blue   */
+    "\033[0;38;5;255;48;5;94m",  /* brown  */
+    "\033[0;38;5;255;48;5;240m", /* grey   */
+};
+static const char *const kWatch16[ZT_WATCH_MAX] = {
+    "\033[0;30;43m", "\033[0;30;41m", "\033[0;30;42m", "\033[0;30;46m",
+    "\033[0;30;45m", "\033[0;37;44m", "\033[0;30;47m", "\033[0;7m",
 };
 
 const char *th(const zt_ctx *c, zt_role role) {
@@ -53,7 +59,7 @@ const char *th(const zt_ctx *c, zt_role role) {
 
 const char *th_watch(const zt_ctx *c, int slot) {
     if (c->tui.depth == ZT_DEPTH_NONE) return "\033[0;7m";
-    return kWatch[slot % ZT_WATCH_MAX];
+    return (c->tui.depth == ZT_DEPTH_16 ? kWatch16 : kWatch)[slot % ZT_WATCH_MAX];
 }
 
 /* COLORTERM is the recommended truecolor signal. It often goes missing over SSH

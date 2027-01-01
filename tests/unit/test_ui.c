@@ -340,6 +340,194 @@ static void test_mouse_rows(void) {
     ctx_free(&c);
 }
 
+/* Every pop-up, by number. */
+static void open_dialog(zt_ctx *c, int which) {
+    c->tui.popup_active = false;
+    c->tui.dialog_page  = 0;
+    switch (which) {
+    case 0: draw_cmd_popup(c); break;
+    case 1: draw_keybind_popup(c); break;
+    case 2:
+    case 3:
+    case 4:
+    case 5:
+        c->tui.settings_page = which - 2;
+        draw_settings_page(c);
+        break;
+    case 6: draw_disconnect_popup(c, 2); break;
+    case 7: bookmark_list_draw(c); break;
+    default:
+        c->tui.fuzzy_mode = true;
+        fuzzy_draw(c);
+        break;
+    }
+}
+static bool on_screen(const char *s) {
+    for (int r = 1; r <= g_rows; r++)
+        if (strstr(row(r), s)) return true;
+    return false;
+}
+
+static void test_dialogs(void) {
+    SECTION("pop-ups");
+    int bad = 0, broken = 0;
+    for (int which = 0; which < 9; which++) {
+        for (int rows = 4; rows <= 60; rows += rows < 26 ? 1 : 7) {
+            for (int cols = 20; cols <= 200; cols += cols < 84 ? 3 : 29) {
+                zt_ctx c;
+                ctx_init(&c, rows, cols);
+                c.serial.device = "/dev/serial/by-id/usb-FTDI_FT232R_USB_UART_A50285BI-port0";
+                c.log.path      = "/a/long/path/to/some/log/file/that/does/not/fit/board.log";
+                for (int i = 0; i < 40; i++)
+                    bookmark_add(&c, i, "a note that is rather long for a narrow screen");
+                cap_start();
+                open_dialog(&c, which);
+                scr_play(cap_end());
+                /* Row 1 and the input row belong to somebody else. */
+                if (g_overflow || *row(1) || *row(rows)) bad++;
+                /* Each side border is intact: text never ran over it. */
+                if (rows - 2 >= 3 && cols - 2 >= 12)
+                    for (int r = c.tui.dialog_top + 1;
+                         r < c.tui.dialog_top + c.tui.dialog_h - 1; r++)
+                        if (strcmp(g_scr[r][c.tui.dialog_left + c.tui.dialog_w - 1],
+                                   "\xe2\x94\x82") != 0)
+                            broken++;
+                for (int i = c.log.bookmark_count; i > 0; i--)
+                    bookmark_remove(&c, i - 1);
+                ctx_free(&c);
+            }
+        }
+    }
+    ASSERT(bad == 0, "no pop-up leaves the output area at any size");
+    ASSERT(broken == 0, "long text is cut before the border");
+
+    zt_ctx c;
+    ctx_init(&c, 24, 80);
+    handle_stdin_chunk(&c, (const unsigned char *)"\001", 1);
+    cap_start();
+    handle_stdin_chunk(&c, (const unsigned char *)"?", 1);
+    scr_play(cap_end());
+    ASSERT(c.tui.dialog_pages == 1 && on_screen("raw mode") && !on_screen("esc cancel") && on_screen("copy again") &&
+               on_screen("F1-F12"),
+           "the whole key list fits 80x24 (ZT-085)");
+    handle_stdin_chunk(&c, (const unsigned char *)" ", 1);
+    ASSERT(!c.tui.keybind_visible && !c.tui.popup_active, "any key closes a one-page list");
+    ctx_free(&c);
+
+    /* Smaller screens page through it, and every key turns up. */
+    ctx_init(&c, 14, 50);
+    handle_stdin_chunk(&c, (const unsigned char *)"\001", 1);
+    bool first = false, last = false;
+    cap_start();
+    handle_stdin_chunk(&c, (const unsigned char *)"?", 1);
+    scr_play(cap_end());
+    int pages = c.tui.dialog_pages;
+    for (int i = 0; i < pages; i++) {
+        first |= on_screen("q x");
+        last |= on_screen("copy again");
+        cap_start();
+        handle_stdin_chunk(&c, (const unsigned char *)"\033[C", 3);
+        scr_play(cap_end());
+    }
+    ASSERT(pages > 1 && first && last && c.tui.keybind_visible, "small screens get pages");
+    cap_start();
+    handle_stdin_chunk(&c, (const unsigned char *)"q", 1);
+    const char *out = cap_end();
+    ASSERT(!c.tui.keybind_visible && strstr(out, "\033[?25h"),
+           "closing a pop-up brings the cursor back (ZT-084)");
+    ctx_free(&c);
+
+    ctx_init(&c, 24, 80);
+    c.proto.crc_mode = ZT_CRC_CCITT;
+    cap_start();
+    open_dialog(&c, 2);
+    scr_play(cap_end());
+    ASSERT(on_screen("ccitt") && !on_screen("CRC-8"), "settings name the CRC correctly (ZT-086)");
+    ctx_free(&c);
+}
+
+static size_t g_tx;
+static void   count_tx(zt_ctx *c, const unsigned char *b, size_t n) {
+    (void)c;
+    (void)b;
+    g_tx += n;
+}
+static void test_hint(void) {
+    SECTION("input hint");
+    zt_ctx c;
+    ctx_init(&c, 24, 80);
+    cap_start();
+    draw_input(&c);
+    scr_play(cap_end());
+    ASSERT(strstr(row(24), "ctrl+a commands") != NULL, "shown while the line is empty");
+    ASSERT(c.tui.input_len == 0, "not part of the input");
+    c.core.tx_direct = count_tx;
+    handle_stdin_chunk(&c, (const unsigned char *)"x", 1);
+    cap_start();
+    draw_input(&c);
+    scr_play(cap_end());
+    ASSERT(!strcmp(row(24), " \xe2\x80\xba x"), "gone once something is typed");
+    handle_stdin_chunk(&c, (const unsigned char *)"\177", 1);
+    c.tui.disconnected = true;
+    cap_start();
+    draw_input(&c);
+    scr_play(cap_end());
+    ASSERT(strstr(row(24), "retry now") != NULL, "fits the situation");
+    const char *h = history_at(&c, 1);
+    ASSERT(!h || !strstr(h, "ctrl"), "never in the history");
+    ctx_free(&c);
+}
+
+static const char *shown(zt_ctx *c, const char *line) {
+    cap_start();
+    emit_colored_line(c, (const unsigned char *)line, strlen(line));
+    return cap_end();
+}
+static void test_line_colours(void) {
+    SECTION("log colours");
+    zt_ctx c;
+    ctx_init(&c, 24, 80);
+    c.tui.depth = ZT_DEPTH_TRUE;
+    char want[256];
+    snprintf(want, sizeof want, "[00:01] %s<err>\033[0m i2c: timeout", th(&c, ZT_ROLE_ERR));
+    ASSERT(!strcmp(shown(&c, "[00:01] <err> i2c: timeout"), want), "only the tag is coloured");
+    snprintf(want, sizeof want, "%sW:\033[0m low", th(&c, ZT_ROLE_WARN));
+    ASSERT(!strcmp(shown(&c, "W: low"), want), "short tags too");
+    snprintf(want, sizeof want, "%s<dbg> tick\033[0m", th(&c, ZT_ROLE_MUTED));
+    ASSERT(!strcmp(shown(&c, "<dbg> tick"), want), "debug lines stand back whole");
+    const char *own = "\033[1;33m<wrn> battery\033[0m";
+    ASSERT(!strcmp(shown(&c, own), own), "device colours pass byte for byte");
+    own = "E: \033[36mcyan\033[0m";
+    ASSERT(!strcmp(shown(&c, own), own), "also when the tag itself is plain");
+    ASSERT(!strcmp(shown(&c, "plain <err> text"), "plain <err> text"), "no tag, no colour");
+    c.log.watch[0]    = "panic";
+    c.log.watch_count = 1;
+    snprintf(want, sizeof want, "%skernel panic\033[0m", th_watch(&c, 0));
+    ASSERT(!strcmp(shown(&c, "kernel panic"), want), "watch highlight survives a redraw (ZT-087)");
+    c.proto.color_on  = false;
+    c.log.watch_count = 0;
+    ASSERT(!strcmp(shown(&c, "<err> x"), "<err> x"), "colour off");
+    ctx_free(&c);
+}
+
+static void test_sync(void) {
+    SECTION("synchronized frames are always closed");
+    zt_ctx c;
+    ctx_init(&c, 24, 80);
+    cap_start();
+    apply_layout(&c);
+    open_dialog(&c, 1);
+    open_dialog(&c, 2);
+    int         open = 0, worst = 0;
+    const char *p    = cap_end();
+    for (; (p = strstr(p, "\033[?2026")); p += 8) {
+        open += p[7] == 'h' ? 1 : -1;
+        if (open < 0 || open > 1) worst++;
+    }
+    ASSERT(open == 0 && worst == 0, "begin and end codes alternate");
+    ctx_free(&c);
+}
+
 static void test_theme(void) {
     SECTION("theme");
     zt_ctx c;
@@ -398,6 +586,10 @@ int main(void) {
     test_geometry();
     test_prompts();
     test_mouse_rows();
+    test_dialogs();
+    test_hint();
+    test_line_colours();
+    test_sync();
     test_theme();
     test_hex();
     fprintf(stderr, "\n%d passed, %d failed\n", g_pass, g_fail);

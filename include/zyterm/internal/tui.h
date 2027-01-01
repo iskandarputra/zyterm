@@ -27,8 +27,21 @@ void   draw_rule(zt_ctx *c);
 void   apply_layout(zt_ctx *c);
 
 /* ── tui/dialog.c ──────────────────────────────────────────────────────── */
-void draw_dialog(zt_ctx *c, const char *title_icon, const char *title, const char *accent_fg,
-                 const char *const *body, int body_n, const char *footer);
+/** One dialog row. Leave out what it does not need: no key for information only,
+ *  no value for a plain list, @c heading for a section title. */
+typedef struct {
+    const char *key;
+    const char *label;
+    const char *value;
+    bool        heading;
+} zt_row;
+
+/** Draw a centred pop-up in up to @p columns columns. Rows that do not fit go to
+ *  further pages (tui.dialog_page). Sets tui.popup_active. */
+void draw_dialog(zt_ctx *c, const char *title, const zt_row *rows, int n, int columns,
+                 int min_width, const char *footer);
+/** Handle a page key for the open dialog; true if the page changed. */
+bool dialog_page_key(zt_ctx *c, const unsigned char *buf, size_t n);
 void draw_cmd_popup(zt_ctx *c);
 void draw_keybind_popup(zt_ctx *c);
 void draw_settings_page(zt_ctx *c);

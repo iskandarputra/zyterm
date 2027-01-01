@@ -2,6 +2,10 @@
  * @file    dialog.c
  * @brief Centred pop-ups: dialog frame, command menu, settings, help
  *
+ * A dialog is a list of rows, each with an optional key, a label and an optional
+ * value. The frame decides how many columns and pages they need, so a caller
+ * never has to know the terminal size.
+ *
  * @author  Iskandar Putra (www.iskandarputra.com)
  * @copyright Copyright (c) 2026 Iskandar Putra. All rights reserved.
  * @license MIT — see LICENSE for details.
@@ -9,481 +13,384 @@
 #include "zt_ctx.h"
 #include "zyterm/internal/tui.h"
 
-#include <ctype.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <getopt.h>
-#include <poll.h>
-#include <signal.h>
-#include <stdarg.h>
 #include <stdbool.h>
-#include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
-#include <sys/ioctl.h>
-#include <sys/stat.h>
-#include <sys/time.h>
-#include <termios.h>
-#include <time.h>
-#include <unistd.h>
 
-/* Centered floating dialog — glassmorphism frosted-glass design.
- * Rounded thin borders, frosted bg, single subtle shadow, warm
- * amber/gold accent palette.  Title row on a slightly lighter strip. */
-void draw_dialog(zt_ctx *c, const char *title_icon, const char *title, const char *accent_fg,
-                 const char *const *body, int body_n, const char *footer) {
-    const char *BG   = "\033[48;2;42;42;42m"; /* frosted glass fill (true gray)  */
-    const char *TBG  = "\033[48;2;50;50;50m"; /* title-bar strip (bit lighter)   */
-    const char *BORD = "\033[38;2;80;80;80m"; /* subtle dim border               */
-    const char *RES  = "\033[0m";
-    const char *afg  = accent_fg ? accent_fg : "\033[38;5;178m"; /* gold */
+#define DLG_MAX_COLS 3
+#define DLG_KEY_GAP  2 /* between a key and its label       */
+#define DLG_COL_GAP  3 /* between two columns of rows       */
+#define DLG_CELL     320
 
-    /* box width: wide enough for longest line + inner padding */
-    int need = 0;
-    if (title) {
-        int tw = visible_len(title);
-        if (title_icon) tw += visible_len(title_icon) + 1;
-        if (tw > need) need = tw;
-    }
-    for (int i = 0; i < body_n; i++) {
-        int w = visible_len(body[i]);
-        if (w > need) need = w;
-    }
-    if (footer) {
-        int w = visible_len(footer);
-        if (w > need) need = w;
-    }
-    int box_w = need + 6;
-    if (box_w < 40) box_w = 40;
-    if (box_w > c->tui.cols - 2) box_w = c->tui.cols - 2;
+typedef struct {
+    int key_w, label_w, cell_w; /* widths in cells                     */
+    int cols, lines, pages;     /* columns, lines per column, pages    */
+} dlg_layout;
 
-    int body_h = body_n + (title ? 2 : 0) + (footer ? 2 : 0);
-    int box_h  = body_h + 2; /* +2 borders */
-    int top    = (c->tui.rows - box_h) / 2;
-    int left   = (c->tui.cols - box_w) / 2;
-    if (top < 2) top = 2;
-    if (left < 1) left = 1;
-
-    /* ── single-layer soft shadow ── */
-    for (int r = 0; r < box_h; r++) {
-        char mv[32];
-        snprintf(mv, sizeof mv, "\033[%d;%dH", top + 1 + r, left + 1);
-        ob_cstr(mv);
-        ob_cstr("\033[48;2;28;28;28m"); /* shadow: true neutral dark gray */
-        for (int i = 0; i < box_w; i++)
-            ob_write(" ", 1);
-    }
-    ob_cstr(RES);
-
-    char mv[32];
-
-    /* ── top border: rounded thin line ── */
-    snprintf(mv, sizeof mv, "\033[%d;%dH", top, left);
-    ob_cstr(mv);
-    ob_cstr(BG);
-    ob_cstr(BORD);
-    ob_cstr("\xe2\x95\xad"); /* ╭ */
-    for (int i = 0; i < box_w - 2; i++)
-        ob_cstr("\xe2\x94\x80"); /* ─ */
-    ob_cstr("\xe2\x95\xae");     /* ╮ */
-    ob_cstr(RES);
-
-    /* ── body rows ── */
-    int row        = top + 1;
-    int line_idx   = 0;
-    int total_body = body_h;
-    for (int br = 0; br < total_body; br++, row++) {
-        snprintf(mv, sizeof mv, "\033[%d;%dH", row, left);
-        ob_cstr(mv);
-
-        bool        is_title_row = (title && br == 0);
-        const char *rbg          = is_title_row ? TBG : BG;
-
-        /* left border */
-        ob_cstr(rbg);
-        ob_cstr(BORD);
-        ob_cstr("\xe2\x94\x82"); /* │ */
-        ob_cstr(RES);
-        ob_cstr(rbg);
-        ob_cstr("  "); /* generous inner padding */
-
-        int cw = 0;
-        if (is_title_row) {
-            /* ── title: warm gold icon + soft white label ── */
-            ob_cstr(afg);
-            ob_cstr("\033[1m");
-            if (title_icon) {
-                ob_cstr(title_icon);
-                ob_cstr(" ");
-                cw = visible_len(title_icon) + 1;
-            }
-            ob_cstr("\033[38;5;252m");
-            ob_cstr(title);
-            cw += visible_len(title);
-        } else if (title && br == 1) {
-            /* under-title: very faint thin separator */
-            ob_cstr("\033[38;5;238m");
-            for (int i = 0; i < box_w - 4; i++)
-                ob_cstr("\xe2\x94\x80"); /* ─ */
-            cw = box_w - 4;
-        } else if (footer && br == total_body - 1) {
-            /* footer: muted warm */
-            ob_cstr("\033[38;5;243m");
-            ob_cstr(footer);
-            cw = visible_len(footer);
-        } else if (footer && br == total_body - 2) {
-            /* separator above footer */
-            ob_cstr("\033[38;5;238m");
-            for (int i = 0; i < box_w - 4; i++)
-                ob_cstr("\xe2\x94\x80");
-            cw = box_w - 4;
-        } else {
-            if (line_idx < body_n) {
-                const char *content = body[line_idx++];
-                ob_cstr(content);
-                cw = visible_len(content);
-            }
-        }
-
-        /* right-pad */
-        ob_cstr(RES);
-        ob_cstr(rbg);
-        int avail = box_w - 4;
-        for (int i = cw; i < avail; i++)
-            ob_write(" ", 1);
-
-        /* right border */
-        ob_cstr(BORD);
-        ob_cstr("\xe2\x94\x82"); /* │ */
-        ob_cstr(RES);
-    }
-
-    /* ── bottom border: rounded thin line ── */
-    snprintf(mv, sizeof mv, "\033[%d;%dH", top + box_h - 1, left);
-    ob_cstr(mv);
-    ob_cstr(BG);
-    ob_cstr(BORD);
-    ob_cstr("\xe2\x95\xb0"); /* ╰ */
-    for (int i = 0; i < box_w - 2; i++)
-        ob_cstr("\xe2\x94\x80"); /* ─ */
-    ob_cstr("\xe2\x95\xaf");     /* ╯ */
-    ob_cstr(RES);
-
-    ob_cstr("\033[?25l");
+static int imax(int a, int b) {
+    return a > b ? a : b;
+}
+static int imin(int a, int b) {
+    return a < b ? a : b;
 }
 
-/* Centered popup for Ctrl+A command mode — frosted warm two-column layout. */
-void draw_cmd_popup(zt_ctx *c) {
-/* Each row: two keybind columns. Format:
- *   <key> bullet <label>   <key> bullet <label>
- * Keys are bold amber, labels soft white, bullet is dim separator. */
-#define K(k)                 "\033[1;38;5;214m" k "\033[0;48;2;42;42;42m"
-#define D                    "\033[38;5;239m\xe2\x80\xa2\033[0;48;2;42;42;42m"
-#define L(s)                 "\033[38;5;250m" s "\033[0;48;2;42;42;42m"
-#define ROW2(k1, l1, k2, l2) " " K(k1) " " D " " L(l1) "   " K(k2) " " D " " L(l2)
-#define ROW1(k1, l1)         " " K(k1) " " D " " L(l1)
-#define SEC(s)                                                                                 \
-    "  \033[38;5;239m\xe2\x94\x80\xe2\x94\x80 \033[1;38;5;178m" s                              \
-    "\033[0;48;2;42;42;42;38;5;239m "                                                          \
-    "\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2" \
-    "\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94" \
-    "\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80" \
-    "\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\033[0;48;2;42;"  \
-    "42;42m"
+static bool is_heading(const zt_row *r) {
+    return !r->key && !r->value && r->heading;
+}
 
-    static const char *body[] = {
-        "",
-        SEC("SESSION"),
-        ROW2("q/x", "exit          ", "p", "pause / resume"),
-        ROW2("c", "clear screen    ", "s", "show stats    "),
-        ROW2("b", "send break      ", "a", "send Ctrl+A   "),
-        "",
-        SEC("DISPLAY"),
-        ROW2("e", "local echo      ", "h", "hex mode      "),
-        ROW2("t", "timestamps      ", "m", "mouse tracking"),
-        "",
-        SEC("DEVICE"),
-        ROW2("l", "log start / stop", "n", "rename log    "),
-        ROW2("f", "cycle flow      ", "r", "reconnect     "),
-        ROW1("/", "search scrollback"),
-        "",
-        ROW2("o", "\033[1;38;5;172msettings\033[0;48;2;42;42;42;38;5;250m         ", "k",
-             "\033[1;38;5;180mkeybindings\033[0;48;2;42;42;42;38;5;250m     "),
-        "",
-    };
-    draw_dialog(c, NULL,                    /* no icon */
-                "zyterm \xc2\xb7 commands", /* title */
-                "\033[38;5;178m",           /* gold accent */
-                body, (int)(sizeof body / sizeof body[0]), "press key \xc2\xb7 Esc cancel");
+/* Place row i, given the position after the previous one. A heading gets a blank
+ * line above it and never stays alone at the foot of a column. */
+static void place(const zt_row *r, int lines, int *col, int *line) {
+    if (is_heading(r) && *line > 0) (*line)++;
+    if (*line >= lines || (is_heading(r) && lines > 1 && *line >= lines - 1)) {
+        (*col)++;
+        *line = 0;
+    }
+}
 
-#undef K
-#undef D
-#undef L
-#undef ROW2
-#undef ROW1
-#undef SEC
+/* Columns used when each one is @p lines tall. */
+static int columns_for(const zt_row *rows, int n, int lines) {
+    int col = 0, line = 0;
+    for (int i = 0; i < n; i++) {
+        place(&rows[i], lines, &col, &line);
+        line++;
+    }
+    return col + 1;
+}
+
+static dlg_layout layout_rows(const zt_row *rows, int n, int inner_w, int max_lines, int cols) {
+    dlg_layout l       = {0};
+    int        value_w = 0, keyed_w = 0, plain_w = 0;
+    for (int i = 0; i < n; i++) {
+        int label_w = visible_len(rows[i].label);
+        if (rows[i].key) l.key_w = imax(l.key_w, visible_len(rows[i].key));
+        if (rows[i].value) {
+            l.label_w = imax(l.label_w, label_w);
+            value_w   = imax(value_w, visible_len(rows[i].value));
+        } else if (rows[i].key)
+            keyed_w = imax(keyed_w, label_w);
+        else
+            plain_w = imax(plain_w, label_w);
+    }
+    int text = imax(keyed_w, value_w ? l.label_w + DLG_COL_GAP + value_w : 0);
+    l.cell_w = imin(imax(plain_w, text + (l.key_w ? l.key_w + DLG_KEY_GAP : 0)), inner_w);
+    l.cols   = 1;
+    while (l.cols < cols && (l.cols + 1) * (l.cell_w + DLG_COL_GAP) - DLG_COL_GAP <= inner_w)
+        l.cols++;
+    /* The shortest shape that holds everything on one page, else full height. */
+    for (l.lines = 1; l.lines < max_lines; l.lines++)
+        if (columns_for(rows, n, l.lines) <= l.cols) break;
+    int used = columns_for(rows, n, l.lines);
+    l.pages  = (used + l.cols - 1) / l.cols;
+    if (used < l.cols) l.cols = used;
+    return l;
+}
+
+static void at(int row, int col) {
+    char mv[32];
+    snprintf(mv, sizeof mv, "\033[%d;%dH", row, col);
+    ob_cstr(mv);
+}
+
+static void blanks(int n) {
+    while (n-- > 0)
+        ob_write(" ", 1);
+}
+
+/* Print at most @p cells of @p s in @p role; returns the cells used. */
+static int put(zt_ctx *c, zt_role role, const char *s, int cells) {
+    if (cells < 1 || !s || !*s) return 0;
+    char t[DLG_CELL];
+    snprintf(t, sizeof t, "%s", s);
+    clip_text(t, cells);
+    ob_cstr(th(c, role));
+    ob_cstr(t);
+    ob_cstr("\033[0m");
+    return visible_len(t);
+}
+
+/* A horizontal edge with a caption set into it: ╭─ settings ──────╮ */
+static void edge(zt_ctx *c, int row, int col, int width, bool top, const char *caption,
+                 zt_role role) {
+    at(row, col);
+    ob_cstr(th(c, ZT_ROLE_FAINT));
+    ob_cstr(top ? "\xe2\x95\xad\xe2\x94\x80" : "\xe2\x95\xb0\xe2\x94\x80");
+    int used = 2;
+    if (caption && *caption && width > 8) {
+        ob_cstr(" ");
+        used += 2 + put(c, role, caption, width - 6);
+        ob_cstr(" ");
+        ob_cstr(th(c, ZT_ROLE_FAINT));
+    }
+    for (; used < width - 1; used++)
+        ob_cstr("\xe2\x94\x80");
+    ob_cstr(top ? "\xe2\x95\xae\033[0m" : "\xe2\x95\xaf\033[0m");
+}
+
+static void put_cell(zt_ctx *c, const zt_row *r, const dlg_layout *l, int row, int col) {
+    at(row, col);
+    if (is_heading(r)) {
+        put(c, ZT_ROLE_MUTED, r->label, l->cell_w);
+        return;
+    }
+    int x = 0;
+    if (r->key) {
+        x = put(c, ZT_ROLE_ACCENT, r->key, imin(l->key_w, l->cell_w));
+        blanks(l->key_w - x);
+        x = imax(x, l->key_w);
+    }
+    if (l->key_w && (r->key || r->value)) {
+        x = l->key_w + DLG_KEY_GAP;
+        at(row, col + x);
+    }
+    if (x >= l->cell_w) return;
+    put(c, r->value ? ZT_ROLE_MUTED : ZT_ROLE_TEXT, r->label, l->cell_w - x);
+    if (r->value) {
+        x += l->label_w + DLG_COL_GAP;
+        if (x >= l->cell_w) return;
+        at(row, col + x);
+        put(c, ZT_ROLE_TEXT, r->value, l->cell_w - x);
+    }
+}
+
+void draw_dialog(zt_ctx *c, const char *title, const zt_row *rows, int n, int columns,
+                 int min_width, const char *footer) {
+    int room  = c->tui.rows - 2; /* rows between the status bar and the input */
+    int outer = c->tui.cols - 2; /* one cell of margin on each side           */
+    ob_cstr("\033[?2026h\033[?25l");
+    if (room < 3 || outer < 12) { /* no space for a frame: one line must do */
+        at(imin(2, c->tui.rows), 1);
+        ob_cstr("\033[2K");
+        put(c, ZT_ROLE_STRONG, title, c->tui.cols - 1);
+        ob_cstr("\033[?2026l");
+        c->tui.popup_active = true;
+        c->tui.dialog_pages = 1;
+        return;
+    }
+    int        pad = room >= 9 ? 1 : 0; /* blank line inside the top and bottom */
+    dlg_layout l   = layout_rows(rows, n, outer - 6, room - 2 - 2 * pad,
+                                 imin(imax(columns, 1), DLG_MAX_COLS));
+    if (c->tui.dialog_page >= l.pages) c->tui.dialog_page = l.pages - 1;
+    if (c->tui.dialog_page < 0) c->tui.dialog_page = 0;
+    c->tui.dialog_pages = l.pages;
+
+    char foot[160];
+    if (l.pages > 1)
+        snprintf(foot, sizeof foot, "%d of %d   \xe2\x86\x90 \xe2\x86\x92 page   %s",
+                 c->tui.dialog_page + 1, l.pages, footer);
+    else
+        snprintf(foot, sizeof foot, "%s", footer);
+
+    int inner = l.cols * (l.cell_w + DLG_COL_GAP) - DLG_COL_GAP;
+    inner     = imax(inner, imax(visible_len(title), visible_len(foot)));
+    inner     = imin(imax(inner, min_width), outer - 6);
+    int w = inner + 6, h = l.lines + 2 * pad + 2;
+    int top = 2 + (room - h) / 2, left = 1 + (c->tui.cols - w) / 2;
+
+    /* A smaller dialog than the one on screen would leave the edges of the old one behind. */
+    if (c->tui.dialog_h > 0 && (top > c->tui.dialog_top || left > c->tui.dialog_left ||
+                                top + h < c->tui.dialog_top + c->tui.dialog_h ||
+                                left + w < c->tui.dialog_left + c->tui.dialog_w))
+        redraw_scrollback(c);
+    c->tui.dialog_top   = top;
+    c->tui.dialog_left  = left;
+    c->tui.dialog_h     = h;
+    c->tui.dialog_w     = w;
     c->tui.popup_active = true;
+
+    edge(c, top, left, w, true, title, ZT_ROLE_STRONG);
+    for (int r = top + 1; r < top + h - 1; r++) {
+        at(r, left);
+        ob_cstr(th(c, ZT_ROLE_FAINT));
+        ob_cstr("\xe2\x94\x82\033[0m");
+        blanks(w - 2);
+        ob_cstr(th(c, ZT_ROLE_FAINT));
+        ob_cstr("\xe2\x94\x82\033[0m");
+    }
+    edge(c, top + h - 1, left, w, false, foot, ZT_ROLE_MUTED);
+
+    int col = 0, line = 0, first = c->tui.dialog_page * l.cols;
+    for (int i = 0; i < n; i++) {
+        place(&rows[i], l.lines, &col, &line);
+        if (col >= first && col < first + l.cols)
+            put_cell(c, &rows[i], &l, top + 1 + pad + line,
+                     left + 3 + (col - first) * (l.cell_w + DLG_COL_GAP));
+        line++;
+    }
+    ob_cstr("\033[?2026l");
+}
+
+bool dialog_page_key(zt_ctx *c, const unsigned char *buf, size_t n) {
+    int step = 0;
+    if (n == 1 && (buf[0] == ' ' || buf[0] == '\t')) step = 1;
+    if (n >= 3 && buf[0] == 0x1B && buf[1] == '[') {
+        if (buf[2] == 'C' || buf[2] == 'B' || buf[2] == '6') step = 1;
+        if (buf[2] == 'D' || buf[2] == 'A' || buf[2] == '5') step = -1;
+    }
+    if (!step || c->tui.dialog_pages < 2) return false;
+    c->tui.dialog_page =
+        (c->tui.dialog_page + step + c->tui.dialog_pages) % c->tui.dialog_pages;
+    return true;
+}
+
+#define ROWS(a) a, (int)(sizeof(a) / sizeof((a)[0]))
+
+/* Ctrl+A menu: the commands worth a reminder. Ctrl+A ? lists all of them. */
+void draw_cmd_popup(zt_ctx *c) {
+    static const zt_row rows[] = {
+        {.label = "Session", .heading = true},    {.key = "q", .label = "quit"},
+        {.key = "p", .label = "pause or resume"}, {.key = "c", .label = "clear screen"},
+        {.key = "s", .label = "show stats"},      {.key = "b", .label = "send break"},
+        {.key = "r", .label = "reconnect"},       {.label = "View", .heading = true},
+        {.key = "/", .label = "search"},          {.key = "h", .label = "hex"},
+        {.key = "t", .label = "timestamps"},      {.key = "e", .label = "local echo"},
+        {.key = "m", .label = "mouse capture"},   {.label = "Log", .heading = true},
+        {.key = "l", .label = "start or stop"},   {.key = "n", .label = "rename"},
+        {.label = "More", .heading = true},       {.key = "f", .label = "flow control"},
+        {.key = "a", .label = "send ctrl+a"},     {.key = "o", .label = "settings"},
+        {.key = "?", .label = "all keys"},
+    };
+    c->tui.dialog_page = 0;
+    draw_dialog(c, "commands", ROWS(rows), 2, 0, "press a key   esc cancel");
     ob_flush();
 }
 
 /* set_flash() moved to core.c (INVARIANTS §8 — cross-cutting notification
  * primitive callable from every layer). Declared in core.h. */
 
-/* ═══════════════════════════════════════════════════════════════════════════
- *  Minicom-style settings menu  (Ctrl+A o)
- * ═══════════════════════════════════════════════════════════════════════════ */
+static const char *on_off(bool b) {
+    return b ? "on" : "off";
+}
 
-#define SETTINGS_PAGES 4
-
-/* Build-a-row macros (glassmorphism warm palette) */
-#define SK(k)   "\033[1;38;5;214m" k "\033[0;48;2;42;42;42m"
-#define SD      "\033[38;5;239m\xe2\x80\xa2\033[0;48;2;42;42;42m"
-#define SL(s)   "\033[38;5;250m" s "\033[0;48;2;42;42;42m"
-#define SV(s)   "\033[1;38;5;178m" s "\033[0;48;2;42;42;42m"
-#define SDIM(s) "\033[38;5;243m" s "\033[0;48;2;42;42;42m"
-
+/* Settings (Ctrl+A o). A row without a key is for information only: its letter
+ * does nothing in handle_settings_key(). */
 void draw_settings_page(zt_ctx *c) {
-    static const char *titles[SETTINGS_PAGES] = {
-        "Serial Port",
-        "Screen & Display",
-        "Keyboard & Misc",
-        "Logging",
-    };
-    static const char *icons[SETTINGS_PAGES] = {
-        "\xe2\x97\x88",
-        "\xe2\x97\x89",
-        "\xe2\x97\x87",
-        "\xe2\x97\x8e",
-    };
-    static const char *accents[SETTINGS_PAGES] = {
-        "\033[38;5;214m",
-        "\033[38;5;178m",
-        "\033[38;5;172m",
-        "\033[38;5;180m",
-    };
-
-    char        rb[16][256]; /* formatted row buffers */
-    const char *body[24];
-    int         body_n = 0;
-    int         pg     = c->tui.settings_page % SETTINGS_PAGES;
+    static const char *const titles[] = {"serial port", "screen", "keyboard and more",
+                                         "logging"};
+    const int                pages    = (int)(sizeof titles / sizeof titles[0]);
+    int                      pg       = c->tui.settings_page % pages;
+    char                     a[40], b[40], d[24];
+    zt_row                   rows[9];
+    int                      n = 0;
+#define ROW(k, l, v)                                                                           \
+    rows[n++] = (zt_row) {                                                                     \
+        .key = (k), .label = (l), .value = (v)                                                 \
+    }
 
     switch (pg) {
-    case 0: { /* ── Serial Port ─────────────────────────────────────── */
-        snprintf(rb[0], sizeof rb[0],
-                 " " SK("A") " " SD " " SL("Serial Device      : ") SV("%s"),
-                 c->serial.device ? c->serial.device : "(none)");
-        snprintf(rb[1], sizeof rb[1],
-                 " " SK("B") " " SD " " SL("Baud Rate           : ") SV("%u"), c->serial.baud);
-        snprintf(rb[2], sizeof rb[2],
-                 " " SK("C") " " SD " " SL("Data Bits           : ") SV("%d"),
-                 c->serial.data_bits);
-        const char *pn = c->serial.parity == 'e'   ? "Even"
-                         : c->serial.parity == 'o' ? "Odd"
-                                                   : "None";
-        snprintf(rb[3], sizeof rb[3],
-                 " " SK("D") " " SD " " SL("Parity              : ") SV("%s"), pn);
-        snprintf(rb[4], sizeof rb[4],
-                 " " SK("E") " " SD " " SL("Stop Bits           : ") SV("%d"),
-                 c->serial.stop_bits);
-        const char *fn = c->serial.flow == 1   ? "RTS/CTS"
-                         : c->serial.flow == 2 ? "XON/XOFF"
-                                               : "None";
-        snprintf(rb[5], sizeof rb[5],
-                 " " SK("F") " " SD " " SL("Flow Control        : ") SV("%s"), fn);
-        const char *frm = c->proto.mode == 0   ? "Raw"
-                          : c->proto.mode == 1 ? "COBS"
-                          : c->proto.mode == 2 ? "SLIP"
-                          : c->proto.mode == 3 ? "HDLC"
-                                               : "LenPfx";
-        snprintf(rb[6], sizeof rb[6],
-                 " " SK("G") " " SD " " SL("Frame Mode          : ") SV("%s"), frm);
-        const char *cn = c->proto.crc_mode == 0   ? "None"
-                         : c->proto.crc_mode == 1 ? "CRC-8"
-                         : c->proto.crc_mode == 2 ? "CRC-16"
-                                                  : "CRC-32";
-        snprintf(rb[7], sizeof rb[7],
-                 " " SK("H") " " SD " " SL("CRC Mode            : ") SV("%s"), cn);
-        body[body_n++] = "";
-        for (int i = 0; i < 8; i++)
-            body[body_n++] = rb[i];
-        body[body_n++] = "";
-        body[body_n++] = SDIM("  Press letter to cycle \xc2\xb7 changes apply live");
-        body[body_n++] = "";
+    case 0:
+        snprintf(a, sizeof a, "%u", c->serial.baud);
+        snprintf(b, sizeof b, "%d", c->serial.data_bits);
+        snprintf(d, sizeof d, "%d", c->serial.stop_bits);
+        ROW(NULL, "device", c->serial.device ? c->serial.device : "none");
+        ROW("b", "baud rate", a);
+        ROW("c", "data bits", b);
+        ROW("d", "parity",
+            c->serial.parity == 'e'   ? "even"
+            : c->serial.parity == 'o' ? "odd"
+                                      : "none");
+        ROW("e", "stop bits", d);
+        ROW("f", "flow control",
+            c->serial.flow == 1   ? "RTS/CTS"
+            : c->serial.flow == 2 ? "XON/XOFF"
+                                  : "none");
+        ROW("g", "frame mode", framing_name(c->proto.mode));
+        ROW("h", "CRC", crc_name(c->proto.crc_mode));
         break;
-    }
-    case 1: { /* ── Screen & Display ────────────────────────────────── */
-        snprintf(rb[0], sizeof rb[0],
-                 " " SK("A") " " SD " " SL("Color Mode          : ") SV("%s"),
-                 c->proto.color_on ? "On" : "Off");
-        snprintf(rb[1], sizeof rb[1],
-                 " " SK("B") " " SD " " SL("Local Echo          : ") SV("%s"),
-                 c->proto.local_echo ? "On" : "Off");
-        snprintf(rb[2], sizeof rb[2],
-                 " " SK("C") " " SD " " SL("Hex Display         : ") SV("%s"),
-                 c->log.hex_mode ? "On" : "Off");
-        snprintf(rb[3], sizeof rb[3],
-                 " " SK("D") " " SD " " SL("Timestamps          : ") SV("%s"),
-                 c->proto.show_ts ? "On" : "Off");
-        snprintf(rb[4], sizeof rb[4],
-                 " " SK("E") " " SD " " SL("Device SGR Filter   : ") SV("%s"),
-                 c->proto.sgr_passthrough ? "On" : "Off");
-        snprintf(rb[5], sizeof rb[5],
-                 " " SK("F") " " SD " " SL("Raw Passthrough     : ") SV("%s"),
-                 c->proto.passthrough ? "On" : "Off");
-        snprintf(rb[6], sizeof rb[6],
-                 " " SK("G") " " SD " " SL("Mute <dbg>          : ") SV("%s"),
-                 c->log.mute_dbg ? "Yes" : "No");
-        snprintf(rb[7], sizeof rb[7],
-                 " " SK("H") " " SD " " SL("Mute <inf>          : ") SV("%s"),
-                 c->log.mute_inf ? "Yes" : "No");
-        body[body_n++] = "";
-        for (int i = 0; i < 8; i++)
-            body[body_n++] = rb[i];
-        body[body_n++] = "";
+    case 1:
+        ROW("a", "colour log levels", on_off(c->proto.color_on));
+        ROW("b", "local echo", on_off(c->proto.local_echo));
+        ROW("c", "hex", on_off(c->log.hex_mode));
+        ROW("d", "timestamps", on_off(c->proto.show_ts));
+        ROW("e", "device colours", on_off(c->proto.sgr_passthrough));
+        ROW("f", "raw passthrough", on_off(c->proto.passthrough));
+        ROW("g", "hide <dbg> lines", on_off(c->log.mute_dbg));
+        ROW("h", "hide <inf> lines", on_off(c->log.mute_inf));
         break;
-    }
-    case 2: { /* ── Keyboard & Misc ─────────────────────────────────── */
-        snprintf(rb[0], sizeof rb[0],
-                 " " SK("A") " " SD " " SL("Command Key         : ") SV("Ctrl+A"));
-        snprintf(rb[1], sizeof rb[1],
-                 " " SK("B") " " SD " " SL("Mouse Capture       : ") SV("%s"),
-                 c->tui.mouse_tracking ? "On" : "Off");
-        snprintf(rb[2], sizeof rb[2],
-                 " " SK("C") " " SD " " SL("Watch Beep          : ") SV("%s"),
-                 c->log.watch_beep ? "On" : "Off");
-        snprintf(rb[3], sizeof rb[3],
-                 " " SK("D") " " SD " " SL("OSC 52 Clipboard    : ") SV("%s"),
-                 c->proto.osc52_enabled ? "On" : "Off");
-        /* (E) Hyperlinks (OSC 8) removed — the toggle was inert; osc8_rewrite
-         * had no call site (ZT-019). Pause/reconnect keep their F/G keys. */
-        snprintf(rb[4], sizeof rb[4],
-                 " " SK("F") " " SD " " SL("Pause               : ") SV("%s"),
-                 c->core.paused ? "Yes" : "No");
-        snprintf(rb[5], sizeof rb[5],
-                 " " SK("G") " " SD " " SL("Auto-reconnect      : ") SV("%s"),
-                 c->core.reconnect ? "On" : "Off");
-        body[body_n++] = "";
-        for (int i = 0; i < 6; i++)
-            body[body_n++] = rb[i];
-        body[body_n++] = "";
+    case 2:
+        ROW(NULL, "command key", "ctrl+a");
+        ROW("b", "mouse capture", on_off(c->tui.mouse_tracking));
+        ROW("c", "beep on watch match", on_off(c->log.watch_beep));
+        ROW("d", "terminal clipboard (OSC 52)", on_off(c->proto.osc52_enabled));
+        ROW("f", "paused", on_off(c->core.paused));
+        ROW("g", "reconnect by itself", on_off(c->core.reconnect));
         break;
-    }
-    case 3: { /* ── Logging ─────────────────────────────────────────── */
-        snprintf(rb[0], sizeof rb[0],
-                 " " SK("A") " " SD " " SL("Log Status          : ") SV("%s"),
-                 c->log.fd >= 0 ? "Active" : "Off");
-        snprintf(rb[1], sizeof rb[1],
-                 " " SK("B") " " SD " " SL("Log File            : ") SV("%s"),
-                 c->log.path ? c->log.path : "(none)");
-        const char *lfn = c->log.format == ZT_LOG_JSON  ? "JSON"
-                          : c->log.format == ZT_LOG_RAW ? "Raw"
-                                                        : "Text";
-        snprintf(rb[2], sizeof rb[2],
-                 " " SK("C") " " SD " " SL("Log Format          : ") SV("%s"), lfn);
-        char rot[32];
+    default:
         if (c->log.max_bytes > 0)
-            snprintf(rot, sizeof rot, "%llu B", (unsigned long long)c->log.max_bytes);
+            snprintf(a, sizeof a, "%llu bytes", (unsigned long long)c->log.max_bytes);
         else
-            snprintf(rot, sizeof rot, "Off");
-        snprintf(rb[3], sizeof rb[3],
-                 " " SK("D") " " SD " " SL("Log Rotation        : ") SV("%s"), rot);
-        snprintf(rb[4], sizeof rb[4],
-                 " " SK("E") " " SD " " SL("TX Timestamps       : ") SV("%s"),
-                 c->proto.tx_ts ? "On" : "Off");
-        char wb[32];
-        if (c->log.fd >= 0)
-            snprintf(wb, sizeof wb, "%llu B", (unsigned long long)c->log.bytes);
-        else
-            snprintf(wb, sizeof wb, "-");
-        snprintf(rb[5], sizeof rb[5], "          " SL("Bytes Written       : ") SV("%s"), wb);
-        body[body_n++] = "";
-        for (int i = 0; i < 6; i++)
-            body[body_n++] = rb[i];
-        body[body_n++] = "";
+            snprintf(a, sizeof a, "off");
+        snprintf(b, sizeof b, "%llu bytes",
+                 c->log.fd >= 0 ? (unsigned long long)c->log.bytes : 0ull);
+        ROW(NULL, "logging", on_off(c->log.fd >= 0));
+        ROW(NULL, "file", c->log.path ? c->log.path : "none");
+        ROW("c", "format",
+            c->log.format == ZT_LOG_JSON  ? "json"
+            : c->log.format == ZT_LOG_RAW ? "raw"
+                                          : "text");
+        ROW(NULL, "start a new file at", a);
+        ROW("e", "timestamp sent lines", on_off(c->proto.tx_ts));
+        ROW(NULL, "written", b);
         break;
     }
-    }
-
-    /* Footer with page navigation */
-    char footer[128];
-    snprintf(footer, sizeof footer, "\xe2\x97\x82 / \xe2\x96\xb8 page  [%d/%d]  Esc exit",
-             pg + 1, SETTINGS_PAGES);
-
-    char title[80];
-    snprintf(title, sizeof title, "zyterm \xc2\xb7 %s", titles[pg]);
-
-    draw_dialog(c, icons[pg], title, accents[pg], body, body_n, footer);
-    c->tui.popup_active = true;
+#undef ROW
+    char title[48];
+    snprintf(title, sizeof title, "settings   %s   %d of %d", titles[pg], pg + 1, pages);
+    c->tui.dialog_page = 0;
+    draw_dialog(c, title, rows, n, 1, 46,
+                "letter change   \xe2\x86\x90 \xe2\x86\x92 page   esc close");
     ob_flush();
 }
 
-#undef SK
-#undef SD
-#undef SL
-#undef SV
-#undef SDIM
-
-/* ═══════════════════════════════════════════════════════════════════════════
- *  Keybindings reference popup  (Ctrl+A k)
- * ═══════════════════════════════════════════════════════════════════════════ */
-
+/* Every key (Ctrl+A ? or k). */
 void draw_keybind_popup(zt_ctx *c) {
-#define BK(k)                 "\033[1;38;5;214m" k "\033[0;48;2;42;42;42m"
-#define BD                    "\033[38;5;239m\xe2\x80\xa2\033[0;48;2;42;42;42m"
-#define BL(s)                 "\033[38;5;250m" s "\033[0;48;2;42;42;42m"
-#define BROW2(k1, l1, k2, l2) " " BK(k1) " " BD " " BL(l1) "   " BK(k2) " " BD " " BL(l2)
-#define BROW1(k1, l1)         " " BK(k1) " " BD " " BL(l1)
-#define BSEC(s)                                                                                \
-    "  \033[38;5;239m\xe2\x94\x80\xe2\x94\x80 \033[1;38;5;172m" s                              \
-    "\033[0;48;2;42;42;42;38;5;239m "                                                          \
-    "\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2" \
-    "\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94" \
-    "\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80" \
-    "\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\xe2\x94\x80\033[0;48;2;42;"  \
-    "42;42m"
-
-    static const char *body[] = {
-        "",
-        BSEC("CTRL+A COMMANDS"),
-        BROW2("x", "exit            ", "p", "pause / resume"),
-        BROW2("e", "local echo      ", "h", "hex mode      "),
-        BROW2("t", "timestamps      ", "c", "clear screen  "),
-        BROW2("b", "send break      ", "s", "show stats    "),
-        BROW2("a", "send Ctrl+A     ", "m", "mouse toggle  "),
-        BROW2("l", "log toggle      ", "n", "rename log    "),
-        BROW2("f", "cycle flow      ", "r", "reconnect     "),
-        BROW2("/", "search          ", "Y", "yank / copy   "),
-        BROW2("j", "JSON log format ", "F", "frame cycle   "),
-        BROW2("K", "CRC cycle       ", "G", "passthrough   "),
-        BROW2("D", "mute <dbg>      ", "I", "mute <inf>    "),
-        BROW2("+", "add bookmark    ", "[", "bookmark list "),
-        BROW2(".", "fuzzy history   ", "A", "autobaud      "),
-        BROW2("o", "settings        ", "k", "this reference"),
-        "",
-        BSEC("INPUT"),
-        BROW2("Enter", "send line  ", "Tab", "complete     "),
-        BROW2("Esc", "clear buf    ", "BkSp", "delete char  "),
-        BROW2("\xe2\x86\x91/\xe2\x86\x93", "history     ", "\xe2\x86\x90/\xe2\x86\x92",
-              "move cursor  "),
-        BROW2("PgUp", "scroll up   ", "PgDn", "scroll down  "),
-        BROW1("F1-F12", "fire macro"),
-        "",
-        BSEC("MOUSE"),
-        BROW2("drag", "select text ", "wheel", "scroll      "),
-        BROW1("r-click", "re-copy selection"),
-        "",
+    static const zt_row rows[] = {
+        {.label = "After ctrl+a", .heading = true},
+        {.key = "q x", .label = "quit"},
+        {.key = "p", .label = "pause"},
+        {.key = "c", .label = "clear screen"},
+        {.key = "s", .label = "show stats"},
+        {.key = "o", .label = "settings"},
+        {.key = "k ?", .label = "this list"},
+        {.key = "/", .label = "search"},
+        {.key = "+", .label = "add bookmark"},
+        {.key = "[", .label = "bookmarks"},
+        {.key = "Y", .label = "copy"},
+        {.key = ".", .label = "find command"},
+        {.key = "h", .label = "hex"},
+        {.key = "t", .label = "timestamps"},
+        {.key = "e", .label = "local echo"},
+        {.key = "D", .label = "hide <dbg>"},
+        {.key = "I", .label = "hide <inf>"},
+        {.key = "m", .label = "mouse capture"},
+        {.key = "l", .label = "log on or off"},
+        {.key = "n", .label = "rename log"},
+        {.key = "j", .label = "log format"},
+        {.key = "r", .label = "reconnect"},
+        {.key = "b", .label = "send break"},
+        {.key = "a", .label = "send ctrl+a"},
+        {.key = "A", .label = "find baud rate"},
+        {.key = "f", .label = "flow control"},
+        {.key = "F", .label = "frame mode"},
+        {.key = "K", .label = "CRC"},
+        {.key = "G", .label = "raw mode"},
+        {.label = "Typing", .heading = true},
+        {.key = "enter", .label = "send line"},
+        {.key = "tab", .label = "complete"},
+        {.key = "esc", .label = "clear line"},
+        {.key = "\xe2\x86\x91 \xe2\x86\x93", .label = "history"},
+        {.key = "\xe2\x86\x90 \xe2\x86\x92", .label = "move cursor"},
+        {.key = "F1-F12", .label = "send macro"},
+        {.label = "Scrolling", .heading = true},
+        {.key = "pgup", .label = "older"},
+        {.key = "pgdn", .label = "newer"},
+        {.key = "n N", .label = "next match"},
+        {.label = "Mouse", .heading = true},
+        {.key = "drag", .label = "select, copy"},
+        {.key = "wheel", .label = "scroll"},
+        {.key = "right", .label = "copy again"},
     };
-    draw_dialog(c, NULL, "zyterm \xc2\xb7 keybindings", "\033[38;5;214m", /* amber accent */
-                body, (int)(sizeof body / sizeof body[0]), "any key to close");
-
-#undef BK
-#undef BD
-#undef BL
-#undef BROW2
-#undef BROW1
-#undef BSEC
-    c->tui.popup_active    = true;
+    draw_dialog(c, "all keys", ROWS(rows), 3, 0, "any other key closes");
     c->tui.keybind_visible = true;
     ob_flush();
 }

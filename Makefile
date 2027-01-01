@@ -191,9 +191,8 @@ layering-check:
 	else echo "layering check failed (INVARIANTS §8)"; exit 1; fi
 
 # zyterm's own colours live in src/core/theme.c and nowhere else: drawing code
-# names a role (INVARIANTS §6). Exempt: --help in main.c, and the pop-ups that
-# still carry their own palette.
-THEME_EXEMPT := core/theme.c main.c tui/dialog.c tui/fuzzy.c ext/bookmarks.c loop/reconnect.c
+# names a role (INVARIANTS §6). Exempt: --help in main.c, which has no zt_ctx yet.
+THEME_EXEMPT := core/theme.c main.c
 theme-check:
 	@bad=$$(find $(SRC_DIR) -name '*.c' $(foreach f,$(THEME_EXEMPT),! -path '$(SRC_DIR)/$(f)') \
 	    -exec grep -nHE '(033|x1b|\\e)\[([0-9;]*;)?([349][0-7]|[34]8;[0-9;]*|10[0-7])(;[0-9;]*)?m' {} + \

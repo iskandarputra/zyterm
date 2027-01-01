@@ -51,6 +51,11 @@ Found while redesigning the interface. Regression tests: `tests/unit/test_ui.c`.
 | ZT-081 | 🟠 | dead feature | **Fixed** — The sparkline and the dropped-byte count were documented as part of the status bar, but nothing drew them. `src/tui/hud.c`. |
 | ZT-082 | ⚪ | output path | **Fixed** — The start-up message bypassed the output buffer (INVARIANTS §6), so `--rec` missed it. The first frame also computed the uptime from an unset start time. `src/loop/runtime.c`. |
 | ZT-083 | 🟠 | tui | **Fixed** — The next repaint drew the normal input bar over the search and rename prompts, hiding what was typed. `src/tui/hud.c`. |
+| ZT-084 | 🟠 | tui | **Fixed** — Pop-ups hid the cursor and nothing showed it again. `apply_layout()` does now. `src/tui/hud.c`. |
+| ZT-085 | 🟠 | tui | **Fixed** — `Ctrl+A ?` was 34 rows tall with no height limit, so keys were lost on a 24-row terminal. Dialogs now use columns and pages. `src/tui/dialog.c`. |
+| ZT-086 | ⚪ | tui | **Fixed** — Settings named CCITT "CRC-8" and IBM "CRC-16", and showed key letters that did nothing. `src/tui/dialog.c`. |
+| ZT-087 | ⚪ | render | **Fixed** — A `--watch` highlight was lost on any redraw, such as scrolling. `src/render/render.c`. |
+| ZT-088 | 🟠 | tui | **Fixed** — The command finder and bookmark list did not mark themselves open, so live output painted over them. `src/tui/dialog.c`. |
 
 ### 2026-12 wave — full source audit (ZT-051 … ZT-077)
 
@@ -192,4 +197,4 @@ don't-regress rule in [INVARIANTS.md](../invariants/INVARIANTS.md):
 - **F — Advertised-but-dead code** (ZT-008, ZT-019, ZT-023): the fuzzy finder is wired and bounded;
   the OSC 8 rewrite + its inert toggle were removed (2026-07-04) → [STATUS.md](STATUS.md).
 
-_Last updated: 2027-01-01 — ZT-080 … ZT-083 fixed; ZT-078 and ZT-079 open._
+_Last updated: 2027-01-01 — ZT-080 … ZT-088 fixed; ZT-078 and ZT-079 open._

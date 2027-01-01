@@ -30,8 +30,11 @@
 
 /* ------------------------------ RX rendering ----------------------------- */
 
-static zt_role level_role(const unsigned char *line, size_t len) {
+/** Log level of a line, and where its tag is: `E: text` or `[time] <err> text`. */
+static zt_role level_role(const unsigned char *line, size_t len, size_t *at, size_t *n) {
     if (len >= 2 && line[1] == ':') {
+        *at = 0;
+        *n  = 2;
         switch (line[0]) {
         case 'E': return ZT_ROLE_ERR;
         case 'W': return ZT_ROLE_WARN;
@@ -48,12 +51,13 @@ static zt_role level_role(const unsigned char *line, size_t len) {
             if (i < len && line[i] == ' ') i++;
         }
     }
-    if (i + 5 <= len && line[i] == '<') {
-        const unsigned char *p = line + i + 1;
-        if (p[0] == 'e' && p[1] == 'r' && p[2] == 'r' && p[3] == '>') return ZT_ROLE_ERR;
-        if (p[0] == 'w' && p[1] == 'r' && p[2] == 'n' && p[3] == '>') return ZT_ROLE_WARN;
-        if (p[0] == 'i' && p[1] == 'n' && p[2] == 'f' && p[3] == '>') return ZT_ROLE_OK;
-        if (p[0] == 'd' && p[1] == 'b' && p[2] == 'g' && p[3] == '>') return ZT_ROLE_MUTED;
+    if (i + 5 <= len && line[i] == '<' && line[i + 4] == '>') {
+        *at = i;
+        *n  = 5;
+        if (memcmp(line + i + 1, "err", 3) == 0) return ZT_ROLE_ERR;
+        if (memcmp(line + i + 1, "wrn", 3) == 0) return ZT_ROLE_WARN;
+        if (memcmp(line + i + 1, "inf", 3) == 0) return ZT_ROLE_OK;
+        if (memcmp(line + i + 1, "dbg", 3) == 0) return ZT_ROLE_MUTED;
     }
     return ZT_ROLE_TEXT;
 }
@@ -69,10 +73,9 @@ void emit_ts(zt_ctx *c) {
     if (sn > 0) ob_write(s, (size_t)sn);
 }
 
-/** Emit a scrollback/log line with optional timestamp dim-coloring and
- *  Zephyr log-level color. Detects a raw [HH:MM:SS.mmm] prefix (15 chars)
- *  at the start of the buffer and renders it in dim gray; the remaining
- *  content is wrapped in the auto-detected Zephyr color if color_on. */
+/** Emit a stored line the way the operator sees it. The [HH:MM:SS.mmm] prefix is
+ *  always stored and shown only with show_ts. A --watch match gets its slot's
+ *  highlight; otherwise only the log-level tag is coloured (color_on). */
 void emit_colored_line(zt_ctx *c, const unsigned char *line, size_t len) {
     size_t off = 0;
     /* Detect embedded raw timestamp prefix: [XX:XX:XX.XXX]  (15 chars).
@@ -88,10 +91,28 @@ void emit_colored_line(zt_ctx *c, const unsigned char *line, size_t len) {
     }
     const unsigned char *content = line + off;
     size_t               clen    = len - off;
-    zt_role              role    = c->proto.color_on ? level_role(content, clen) : ZT_ROLE_TEXT;
-    if (role != ZT_ROLE_TEXT) ob_cstr(th(c, role));
-    ob_write(content, clen);
-    if (role != ZT_ROLE_TEXT) ob_cstr("\033[0m");
+    if (c->log.watch_count > 0) {
+        int w = watch_match(c, content, clen);
+        if (w) {
+            ob_cstr(th_watch(c, w - 1));
+            ob_write(content, clen);
+            ob_cstr("\033[0m");
+            return;
+        }
+    }
+    size_t  tag = 0, tag_len = 0;
+    zt_role role = c->proto.color_on ? level_role(content, clen, &tag, &tag_len) : ZT_ROLE_TEXT;
+    /* A device that colours its own lines knows better than we do. */
+    if (role == ZT_ROLE_TEXT || memchr(content, 0x1B, clen)) {
+        ob_write(content, clen);
+        return;
+    }
+    if (role == ZT_ROLE_MUTED) tag_len = clen - tag; /* debug: the whole line stands back */
+    ob_write(content, tag);
+    ob_cstr(th(c, role));
+    ob_write(content + tag, tag_len);
+    ob_cstr("\033[0m");
+    ob_write(content + tag + tag_len, clen - tag - tag_len);
 }
 
 /* Bytes flush_line() may add around the content: the "[HH:MM:SS.mmm] " prefix
@@ -160,15 +181,8 @@ void flush_line(zt_ctx *c) {
     int watch_idx = watch_match(c, content, content_len);
 
     if (c->tui.sb_offset == 0 && !c->tui.popup_active) {
-        if (watch_idx) {
-            ob_cstr(th_watch(c, watch_idx - 1));
-            size_t skip = c->proto.show_ts ? 0 : off;
-            ob_write(c->log.line + skip, c->log.line_len - skip);
-            ob_cstr("\033[0m");
-            if (c->log.watch_beep) ob_cstr("\007");
-        } else {
-            emit_colored_line(c, c->log.line, c->log.line_len);
-        }
+        emit_colored_line(c, c->log.line, c->log.line_len);
+        if (watch_idx && c->log.watch_beep) ob_cstr("\007");
         ob_cstr("\r\n");
     } else if (watch_idx && c->log.watch_beep) {
         ob_cstr("\007");
