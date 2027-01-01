@@ -141,12 +141,12 @@ static void test_file(void) {
     drop_ctx(c);
 
     /* What somebody put in the file can't reach the screen as a command. */
-    snprintf(path, sizeof path, "%s/state/zyterm/full.history", g_dir);
+    snprintf(path, sizeof path, "%s/state/zyterm/random.history", g_dir);
     FILE *f = fopen(path, "w");
     fputs("a\033[2Jb\n\n\x01\nlast", f);
     fclose(f);
     chmod(path, 0644);
-    c = new_ctx("/dev/full");
+    c = new_ctx("/dev/random");
     ASSERT(c->tui.hist_count == 2 && !strcmp(history_at(c, 2), "a[2Jb") &&
                !strcmp(history_at(c, 1), "last"),
            "cleaned");
