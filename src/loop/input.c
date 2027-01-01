@@ -481,6 +481,13 @@ static bool settings_handle_screen(zt_ctx *c, unsigned char k) {
     case 'G': c->log.mute_dbg = !c->log.mute_dbg; return true;
     case 'h':
     case 'H': c->log.mute_inf = !c->log.mute_inf; return true;
+    case 'i':
+    case 'I':
+        theme_set(c, (zt_theme)((c->tui.theme + 1) % ZT_THEME__COUNT));
+        redraw_scrollback(c); /* show the new colours behind the menu */
+        draw_hud(c);
+        draw_input(c);
+        return true;
     default: return false;
     }
 }

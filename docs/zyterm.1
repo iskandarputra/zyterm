@@ -83,6 +83,12 @@ Rotate to \fIfile\fR.1 when it exceeds N KB.
 .TP
 .B \-\-replay " " \fIlogfile\fR
 Replay a previously captured log instead of opening a device.
+.SS Display
+.TP
+.BR \-\-theme " " { dark | light | mono }
+Colours of the interface (default dark). \fBmono\fR uses bold, dim and reverse
+only, and is the default when \fBNO_COLOR\fR is set and not empty. Colours sent
+by the device are not affected; \fB\-\-no\-sgr\fR blocks those.
 .SS Help
 .TP
 .BR \-h ", " \-\-help

@@ -306,6 +306,7 @@ void draw_settings_page(zt_ctx *c) {
         ROW("f", "raw passthrough", on_off(c->proto.passthrough));
         ROW("g", "hide <dbg> lines", on_off(c->log.mute_dbg));
         ROW("h", "hide <inf> lines", on_off(c->log.mute_inf));
+        ROW("i", "theme", theme_name(c->tui.theme));
         break;
     case 2:
         ROW(NULL, "command key", "ctrl+a");

@@ -38,6 +38,7 @@ HOW TO ADD A DEFECT
 
 | ZT-078 | ⚪ | dead code | `src/proto/xmodem.c`, `src/tui/pager.c` | open | The file-transfer engines and the pager have no flag or key in the shipped binary → add a UI entry point, or remove them. |
 | ZT-079 | ⚪ | blocking-in-loop | `src/serial/transport.c` | open | Each reconnect attempt to a `tcp://` peer resolves and connects on the main thread, so the UI can pause for the connect timeout, or longer on slow DNS → connect asynchronously. |
+| ZT-089 | ⚪ | search | `src/tui/search.c` | open | When the match is the newest line, the view stops one line above it, so the match is not visible. Scrolling fully down would show it but leave scroll mode, and the next `n` would be typed into the input bar → keep `n`/`N` working at the live end for as long as a search is active. |
 
 ## Resolved
 
@@ -56,6 +57,7 @@ Found while redesigning the interface. Regression tests: `tests/unit/test_ui.c`.
 | ZT-086 | ⚪ | tui | **Fixed** — Settings named CCITT "CRC-8" and IBM "CRC-16", and showed key letters that did nothing. `src/tui/dialog.c`. |
 | ZT-087 | ⚪ | render | **Fixed** — A `--watch` highlight was lost on any redraw, such as scrolling. `src/render/render.c`. |
 | ZT-088 | 🟠 | tui | **Fixed** — The command finder and bookmark list did not mark themselves open, so live output painted over them. `src/tui/dialog.c`. |
+| ZT-090 | ⚪ | tui | **Fixed** — A redraw in the live view drew the scrollbar, and the next lines scrolled pieces of it up the screen. It now shows only while scrolled back. `src/tui/scrollback_view.c`. |
 
 ### 2026-12 wave — full source audit (ZT-051 … ZT-077)
 
@@ -197,4 +199,4 @@ don't-regress rule in [INVARIANTS.md](../invariants/INVARIANTS.md):
 - **F — Advertised-but-dead code** (ZT-008, ZT-019, ZT-023): the fuzzy finder is wired and bounded;
   the OSC 8 rewrite + its inert toggle were removed (2026-07-04) → [STATUS.md](STATUS.md).
 
-_Last updated: 2027-01-01 — ZT-080 … ZT-088 fixed; ZT-078 and ZT-079 open._
+_Last updated: 2027-01-01 — ZT-080 … ZT-088 and ZT-090 fixed; ZT-078, ZT-079 and ZT-089 open._

@@ -120,6 +120,7 @@ information only.
 | `f` | Toggle KGDB/raw passthrough |
 | `g` | Mute `<dbg>` |
 | `h` | Mute `<inf>` |
+| `i` | Theme: dark → light → mono |
 
 ### Page 3 — Keyboard (`settings_handle_kbd`, `input.c:442`)
 

@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `--theme dark|light|mono`, `theme =` in profiles, and a theme row in the settings menu. A non-empty
+  `NO_COLOR` selects `mono` (ADR-0010).
+
 ### Changed
 - New status bar: no background fill, one accent colour, and amber or red only when something
   needs attention. It shows the short device name, line format, a live sparkline and the rate. On a
@@ -40,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Settings called the 16-bit CCITT and IBM checks "CRC-8" and "CRC-16", and showed letters on rows
   where no key works (ZT-086).
 - `--watch` highlights disappeared when the screen was redrawn (ZT-087).
+- Pieces of the scrollbar no longer move up the live view (ZT-090).
 - Live output no longer draws over the command finder and the bookmark list (ZT-088).
 - The start-up message is included in `--rec` recordings (ZT-082), and the first frame no longer
   shows a nonsense uptime.

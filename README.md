@@ -7,7 +7,7 @@
 > A simple serial terminal for people who work with hardware every day.
 
 <div align="center">
-  <img src="docs/assets/zyterm_vid.gif" alt="zyterm demo" width="100%">
+  <img src="docs/assets/zyterm-demo.gif" alt="zyterm showing a board's boot log, the settings menu, a lost link and the reconnect" width="100%">
 </div>
 
 ```sh
@@ -33,6 +33,7 @@ What you get:
 - **An input bar the device can't scroll over** — ANSI scroll regions split HUD, output and prompt into three zones. `--threaded` adds an optional reader draining into a lock-free ring, for rates the main loop can't keep up with.
 - **Scrollback search** — `Ctrl+A` then `/`. Case-sensitive substring, not regex; `screen` is better at this specific job.
 - **Live status bar** — Device, speed, throughput and a sparkline. Bytes lost by the `--threaded` reader are counted here rather than swallowed. On a narrow terminal the least important items make room.
+- **Calm colours** — One accent colour, and amber or red only when something needs attention. `--theme light` and `--theme mono` are there too, and `NO_COLOR` is respected.
 - **Survives USB unplug** — Scrollback, search and copy keep working while the link is down. Reconnect restores the live tail without moving your view.
 - **Single C binary** — libc is the only runtime dependency. Linux is the supported and CI-tested target (termios2 custom baud, inotify config reload, `/sys/class/tty` USB discovery); it may build on other Unixes but no binaries ship for them.
 

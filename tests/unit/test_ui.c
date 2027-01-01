@@ -326,6 +326,24 @@ static void test_prompts(void) {
     ctx_free(&c);
 }
 
+static void test_scrollbar(void) {
+    SECTION("scrollbar only while scrolled back (ZT-090)");
+    zt_ctx c;
+    ctx_init(&c, 24, 80);
+    for (int i = 0; i < 60; i++)
+        rx(&c, "text\n");
+    cap_start();
+    redraw_scrollback(&c);
+    scr_play(cap_end());
+    ASSERT(!strcmp(row(10), "text"), "none in the live view");
+    scroll_up(&c, 5);
+    cap_start();
+    redraw_scrollback(&c);
+    scr_play(cap_end());
+    ASSERT(strcmp(row(10), "text") != 0, "shown while scrolled back");
+    ctx_free(&c);
+}
+
 static void test_mouse_rows(void) {
     SECTION("mouse rows follow the layout");
     zt_ctx c;
@@ -528,6 +546,20 @@ static void test_sync(void) {
     ctx_free(&c);
 }
 
+/* Any SGR parameter that selects a colour: 30-49, 90-107. */
+static bool sends_colour(const char *p) {
+    while ((p = strstr(p, "\033["))) {
+        p += 2;
+        const char *e = p + strspn(p, "0123456789;");
+        if (*e == 'm')
+            for (const char *q = p; q < e; q++) {
+                int v = (int)strtol(q, (char **)&q, 10);
+                if ((v >= 30 && v <= 49) || (v >= 90 && v <= 107)) return true;
+            }
+    }
+    return false;
+}
+
 static void test_theme(void) {
     SECTION("theme");
     zt_ctx c;
@@ -546,13 +578,59 @@ static void test_theme(void) {
     theme_init(&c);
     ASSERT(c.tui.depth == ZT_DEPTH_NONE, "no colours on a dumb terminal");
 
+    unsetenv("COLORTERM");
+    setenv("TERM", "xterm-256color", 1);
+    setenv("NO_COLOR", "1", 1);
+    theme_init(&c);
+    ASSERT(c.tui.theme == ZT_THEME_MONO && c.tui.depth == ZT_DEPTH_NONE, "NO_COLOR means mono");
+    theme_set(&c, ZT_THEME_LIGHT);
+    ASSERT(c.tui.depth == ZT_DEPTH_256, "an explicit theme wins over NO_COLOR");
+    setenv("NO_COLOR", "", 1);
+    theme_init(&c);
+    ASSERT(c.tui.theme == ZT_THEME_DARK, "an empty NO_COLOR does not count");
+    unsetenv("NO_COLOR");
+    zt_theme t = ZT_THEME_DARK;
+    ASSERT(theme_parse("light", &t) && t == ZT_THEME_LIGHT && !theme_parse("pink", &t),
+           "theme names");
+
+    /* A whole session in mono sends no colour of ours; a device's own still pass. */
+    theme_set(&c, ZT_THEME_MONO);
+    c.log.watch[0]    = "low";
+    c.log.watch_count = 1;
+    c.proto.show_ts   = true;
+    cap_start();
+    apply_layout(&c);
+    rx(&c, "<err> bad\n<wrn> battery low\n");
+    redraw_scrollback(&c);
+    for (int i = 0; i < 9; i++)
+        if (i != 7) open_dialog(&c, i);
+    c.log.hex_mode = true;
+    rx(&c, "0123456789abcdef");
+    ASSERT(!sends_colour(cap_end()), "mono sends no colour codes");
+    c.tui.keybind_visible = c.tui.fuzzy_mode = false;
+    c.log.hex_mode    = false;
+    c.log.watch_count = 0;
+    cap_start();
+    c.tui.popup_active = false;
+    rx(&c, "\033[32mgreen\033[0m\n");
+    ASSERT(strstr(cap_end(), "\033[32mgreen") != NULL, "mono leaves device colours alone");
+
+    /* Settings cycles through the themes. */
+    theme_set(&c, ZT_THEME_DARK);
+    c.tui.settings_mode = true;
+    c.tui.settings_page = 1;
+    handle_stdin_chunk(&c, (const unsigned char *)"i", 1);
+    ASSERT(c.tui.theme == ZT_THEME_LIGHT, "settings changes the theme");
+    c.tui.settings_mode = false;
+
     int bad = 0;
-    for (int d = 0; d < ZT_DEPTH__COUNT; d++) {
-        c.tui.depth = (zt_depth)d;
+    for (int d = 0; d < ZT_DEPTH__COUNT * 2; d++) {
+        c.tui.theme = d % 2 ? ZT_THEME_LIGHT : ZT_THEME_DARK;
+        c.tui.depth = (zt_depth)(d / 2);
         for (int r = 0; r < ZT_ROLE__COUNT; r++) {
             const char *s = th(&c, (zt_role)r);
             if (strncmp(s, "\033[0", 3) != 0 || strstr(s, "48;") || visible_len(s) != 0) bad++;
-            if (d == ZT_DEPTH_NONE && (strstr(s, ";3") || strstr(s, ";9"))) bad++;
+            if (c.tui.depth == ZT_DEPTH_NONE && (strstr(s, ";3") || strstr(s, ";9"))) bad++;
         }
     }
     ASSERT(bad == 0, "every role resets first, sets no background, and has no width");
@@ -585,6 +663,7 @@ int main(void) {
     test_status_bar_fits();
     test_geometry();
     test_prompts();
+    test_scrollbar();
     test_mouse_rows();
     test_dialogs();
     test_hint();

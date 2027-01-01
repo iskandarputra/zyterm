@@ -132,6 +132,7 @@ OSC 52 is independent of the native xcb clipboard worker, which is also active w
 | --- | --- | --- | --- |
 | `-x`, `--hex` | — | off | Render RX as a hex dump (`src/main.c:467`). Toggle at runtime with `Ctrl+A h`. |
 | `-e`, `--echo` | — | off | Start with local echo on (`src/main.c:468`). Toggle with `Ctrl+A e`. |
+| `--theme` | `<dark\|light\|mono>` | `dark` | Colours of zyterm's own interface. `mono` uses bold, dim and reverse only, and is the default when `NO_COLOR` is set and not empty. Device colours are not affected; see `--no-sgr`. Also `theme =` in a profile, and Settings → Screen ([ADR-0010](../decisions/0010-theme-roles-no-autodetect.md)). |
 | `--no-color` | — | colour on | Disable RX log-level colouring (`src/main.c:469`). |
 | `--no-sgr` | — | SGR filter on | Strict deny-all for device escapes: neutralize *all* device RX escapes, including SGR colour, to inert caret notation. Default is a bounded SGR-only filter that lets device colour render while still denying OSC/cursor/title (`src/main.c`, ADR-0009). |
 | `--ts` | — | off | Start with timestamp display on (`src/main.c:470`). Toggle with `Ctrl+A t`. |

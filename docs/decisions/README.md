@@ -40,6 +40,7 @@ Each record follows a fixed shape:
 | [0007](0007-http-bridge-auth-model.md) | HTTP bridge auth model | accepted | Origin/Host-pinned by default; `--http-token` adds an optional bearer token on write routes. |
 | [0008](0008-device-rx-escape-default-deny.md) | Device RX escapes default-denied | superseded in part by 0009 | Untrusted device escapes are neutralized to inert caret notation; raw passthrough is opt-in. |
 | [0009](0009-device-rx-sgr-only-filter.md) | Device RX SGR-only filter, on by default | accepted | A bounded SGR-only parser lets device colour render by default; OSC/cursor/title still neutralized; `--no-sgr` restores deny-all. |
+| [0010](0010-theme-roles-no-autodetect.md) | Colours are roles; the theme is chosen, not detected | accepted | `dark`, `light` and `mono`, set by flag, profile or menu; `NO_COLOR` selects mono. |
 
 ## Related
 

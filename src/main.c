@@ -81,7 +81,8 @@ static void help_cont(FILE *fp, bool tty, const char *desc) {
 }
 
 static void usage(const char *a0) {
-    bool        tty = isatty(STDERR_FILENO) && !getenv("NO_COLOR");
+    const char *nc  = getenv("NO_COLOR");
+    bool        tty = isatty(STDERR_FILENO) && !(nc && *nc);
     const char *T   = getenv("TERM");
     if (T && !strcmp(T, "dumb")) tty = false;
 
@@ -204,6 +205,7 @@ static void usage(const char *a0) {
     fprintf(fp, "%sDISPLAY & INPUT%s\n", HEAD, RST);
     help_row(fp, tty, "-x", "--hex", "", "render RX as hex dump");
     help_row(fp, tty, "-e", "--echo", "", "start with local echo on");
+    help_row(fp, tty, NULL, "--theme", "<name>", "dark (default), light or mono");
     help_row(fp, tty, NULL, "--no-color", "", "disable RX log-level colouring");
     help_row(fp, tty, NULL, "--no-sgr", "",
              "neutralize ALL device escapes (default: filter to SGR colour only)");
@@ -427,6 +429,7 @@ int zyterm_main(int argc, char **argv) {
         OPT_OSC52,
         OPT_NO_OSC52,
         OPT_NO_SGR,
+        OPT_THEME,
         OPT_MUTE_DBG,
         OPT_MUTE_INF,
         OPT_THREADED,
@@ -478,6 +481,7 @@ int zyterm_main(int argc, char **argv) {
         {"osc52", no_argument, NULL, OPT_OSC52},
         {"no-osc52", no_argument, NULL, OPT_NO_OSC52},
         {"no-sgr", no_argument, NULL, OPT_NO_SGR},
+        {"theme", required_argument, NULL, OPT_THEME},
         {"mute-dbg", no_argument, NULL, OPT_MUTE_DBG},
         {"mute-inf", no_argument, NULL, OPT_MUTE_INF},
         {"threaded", no_argument, NULL, OPT_THREADED},
@@ -665,6 +669,13 @@ int zyterm_main(int argc, char **argv) {
         case OPT_OSC52: c.proto.osc52_enabled = true; break;
         case OPT_NO_OSC52: c.proto.osc52_enabled = false; break;
         case OPT_NO_SGR: c.proto.sgr_passthrough = false; break;
+        case OPT_THEME: {
+            zt_theme t;
+            if (!theme_parse(optarg, &t))
+                zt_die("zyterm: --theme must be dark, light or mono, not \"%s\"", optarg);
+            theme_set(&c, t);
+            break;
+        }
         case OPT_MUTE_DBG: c.log.mute_dbg = true; break;
         case OPT_MUTE_INF: c.log.mute_inf = true; break;
         case OPT_THREADED: c.serial.spsc_enabled = true; break;
