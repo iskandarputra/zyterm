@@ -116,6 +116,10 @@ Turn on the kernel's RS-485 mode. \fIopts\fR is a comma-separated list of
 \fBdelay\-before=\fIms\fR and \fBdelay\-after=\fIms\fR. Needs driver support;
 options the driver ignores are named.
 .TP
+.BR \-\-extract " " \(aq/\fIregex\fR/=\fIfile\fR[,\fIname\fR,...]\(aq
+For each received line that matches, add a row to \fIfile\fR: the time, then one
+column per group. CSV, or JSON lines if the name ends in .jsonl.
+.TP
 .BR \-\-history ", " \-\-no\-history
 Keep the lines you send in a private file for this adapter. Off by default.
 A line that starts with a space is not saved, and nothing typed at a password

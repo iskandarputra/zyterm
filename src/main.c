@@ -281,7 +281,10 @@ static void usage(const char *a0) {
     help_row(fp, tty, NULL, "--on-connect", "<cmd>",
              "fire after device opens (also on reconnect)");
     help_row(fp, tty, NULL, "--on-disconnect", "<cmd>", "fire when device closes / hangs up");
-    help_cont(fp, tty, "env: ZYTERM_PORT, ZYTERM_BAUD, ZYTERM_LINE, ZYTERM_PATTERN");
+    help_cont(fp, tty, "env: ZYTERM_PORT, ZYTERM_BAUD, ZYTERM_LINE, ZYTERM_PATTERN,");
+    help_cont(fp, tty, "ZYTERM_MATCH, ZYTERM_1 to ZYTERM_9 (the groups)");
+    help_row(fp, tty, NULL, "--extract", "'/RE/=FILE,name,..'",
+             "add a CSV row (or .jsonl) for each line that matches");
     fputc('\n', fp);
 
     /* Misc */
@@ -376,6 +379,7 @@ static void cleanup_ctx(zt_ctx *c) {
     for (int i = 0; i < c->log.bookmark_count; i++)
         free(c->log.bookmark_notes[i]);
     hooks_free(c);
+    extract_free(c);
     free(c->tui.paste);
     free(c->ext.filter_cmd);
     free(c->net.metrics_path);
@@ -518,6 +522,7 @@ int zyterm_main(int argc, char **argv) {
         OPT_MATCH_VID_PID,
         OPT_REC,
         OPT_ON_MATCH,
+        OPT_EXTRACT,
         OPT_ON_CONNECT,
         OPT_ON_DISCONNECT,
     };
@@ -591,6 +596,7 @@ int zyterm_main(int argc, char **argv) {
         {"match-vid-pid", required_argument, NULL, OPT_MATCH_VID_PID},
         {"rec", required_argument, NULL, OPT_REC},
         {"on-match", required_argument, NULL, OPT_ON_MATCH},
+        {"extract", required_argument, NULL, OPT_EXTRACT},
         {"on-connect", required_argument, NULL, OPT_ON_CONNECT},
         {"on-disconnect", required_argument, NULL, OPT_ON_DISCONNECT},
         {"help", no_argument, NULL, 'h'},
@@ -925,6 +931,11 @@ int zyterm_main(int argc, char **argv) {
         }
         case OPT_REC: c.log.rec_path = optarg; break;
         case OPT_ON_MATCH: (void)hooks_register(&c, ZT_HOOK_EVENT_MATCH, optarg); break;
+        case OPT_EXTRACT: {
+            const char *bad = extract_add(&c, optarg);
+            if (bad) zt_die("zyterm: --extract %s: %s", optarg, bad);
+            break;
+        }
         case OPT_ON_CONNECT: (void)hooks_register(&c, ZT_HOOK_EVENT_CONNECT, optarg); break;
         case OPT_ON_DISCONNECT:
             (void)hooks_register(&c, ZT_HOOK_EVENT_DISCONNECT, optarg);
@@ -1002,6 +1013,9 @@ int zyterm_main(int argc, char **argv) {
         cleanup_ctx(&c);
         return rc == 0 ? 0 : 1;
     }
+
+    const char *ex_file = NULL, *ex_bad = extract_open(&c, &ex_file);
+    if (ex_bad) zt_die("zyterm: --extract: %s: %s", ex_file, ex_bad);
 
     /* replay mode: no device needed */
     if (c.core.replay_path) {
@@ -1251,6 +1265,7 @@ int zyterm_main(int argc, char **argv) {
     profile_watch_stop(&c);
     hooks_on_event(&c, ZT_HOOK_EVENT_DISCONNECT);
     hooks_free(&c);
+    extract_free(&c);
 
     if (c.log.fd >= 0) close(c.log.fd);
     scrollback_free(&c);

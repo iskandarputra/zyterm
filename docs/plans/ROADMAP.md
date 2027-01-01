@@ -8,12 +8,8 @@ you want to know what works *today*, read [reference/](../reference/) and
 Each item notes rough **impact** (how much it changes what zyterm can do) and **effort** (build
 cost), and grounds itself in the code that already exists. Nothing here is a commitment.
 
-The **2026-07-03 re-review** (v1.4.0) re-affirmed several items already here — DTR/RTS + auto-reset
-recipes, the capture-group expect engine + `--extract`, `--send-file` pacing, `rfc2217://`, and
-persistent history — and added four net-new ones: **interactive replay controls**, a
-**`--plain`/accessible mode**, **expanded observability**, and an **auto-loaded base config with
-device-keyed profiles**. Fix/hardening work from that pass is in
-[HARDENING_2026-07.md](./HARDENING_2026-07.md).
+Shipped for 1.8 and removed from here: the port list, saved settings, text with pauses, saved history and
+snippets, and `--extract`. Planned next (1.9): replay controls, a crash decoder and a live plot.
 
 _Last updated: 2027-01-01._
 
@@ -21,31 +17,11 @@ _Last updated: 2027-01-01._
 
 ## Near-term: finish what's already half-built
 
-### Capture-group field extraction → CSV / JSONL
-- **Impact: medium · Effort: low**
-
-`--on-match` still reports the whole line, without groups; scripts have them (`src/ext/script.c`).
-Add them to hooks, and a sink that writes extracted fields to a structured file
-— e.g. `--extract '/temp=([0-9.]+) hum=([0-9.]+)/=sensors.csv'` appends a timestamped row per
-match, or `.jsonl` for one object per line. This reuses the existing NDJSON log writer
-(`log_json`) and the regex machinery; it turns zyterm into a lightweight serial→tabular logger
-without a separate `awk` pipeline.
-
 ### Bootloader auto-reset recipes
 - **Impact: medium · Effort: low**
 
 `contrib/scripts/esp32-reset.zs` restarts an ESP32. Still missing, and to be tried on real boards:
 entering its bootloader, **Arduino** (DTR pulse) and **NXP**.
-
-### `--send-file` with line/chunk pacing
-- **Impact: medium · Effort: low**
-
-A first-class file sender: stream a file to the device with configurable pacing —
-`--send-file fw.txt --pace-line 20ms` or `--pace-chunk 64`. The trickle path already paces
-byte-by-byte with an inter-byte delay (`trickle_send`, `src/loop/send.c:79`, using
-`ZT_FLUSH_DELAY_US`); `--send-file` generalizes that to line/chunk granularity with a progress
-indicator, for hardware that can't keep up with line-rate paste. Distinct from the binary
-transfer protocols behind `--send`.
 
 ### Interactive replay controls (pause / step / seek)
 - **Impact: medium · Effort: medium**

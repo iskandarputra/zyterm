@@ -242,7 +242,7 @@ fork thousands of children (`src/ext/hooks.c:52`).
 
 The argument is `/PATTERN/=ACTION`. The pattern is everything between the leading `/`
 and the `/=` delimiter; backslash escapes inside the pattern are honoured, so `\/`
-matches a literal slash (`parse_match_spec`, `src/ext/hooks.c:155`). The regex is
+matches a literal slash (`rule_split`, `src/ext/hooks.c:155`). The regex is
 compiled with `REG_EXTENDED | REG_NEWLINE`. A bad regex or a malformed spec logs a notice
 and the hook is skipped — zyterm still starts.
 
@@ -326,17 +326,41 @@ A shelled-out hook receives these variables (`run_shell_action`, `src/ext/hooks.
 | `ZYTERM_PORT`    | the device path or URL we're connected to                  |
 | `ZYTERM_BAUD`    | serial baud as a decimal string (`0` for socket transports)|
 | `ZYTERM_LINE`    | the matched RX line, NUL-terminated, capped at 1 KiB (match events only) |
-| `ZYTERM_MATCH`   | currently the full matched line (capture-group extraction is a future addition) |
+| `ZYTERM_MATCH`   | the regex's first group, or the matched text if it has no groups |
+| `ZYTERM_1` … `ZYTERM_9` | the groups of the regex; unset for a group that took no part |
 | `ZYTERM_PATTERN` | the original regex source text (match events only)         |
 
 ```sh
-# Capture a CSV row to a file every time a sensor line arrives:
-zyterm --on-match '/^DATA,/=printf "%s\n" "$ZYTERM_LINE" >> readings.csv' /dev/ttyACM0
+# Tell me when it gets hot:
+zyterm --on-match '/temp=([0-9]+)/=[ "$ZYTERM_1" -gt 80 ] && notify-send "$ZYTERM_1 degrees"' /dev/ttyACM0
 ```
 
-> `ZYTERM_LINE` and `ZYTERM_MATCH` hold the same value today; `ZYTERM_MATCH` exists so a
-> future release can populate it with the first capture group without breaking the
-> environment contract.
+Always put the variables in double quotes: their text comes from the device. To collect values in a file, use
+`--extract` below, which doesn't start a program for every line and misses none.
+
+## Values into a table
+
+```sh
+zyterm --extract '/temp=([-0-9.]+) hum=([0-9.]+)/=climate.csv,temp,hum' /dev/ttyACM0
+```
+
+Each line that matches adds a row with the time, then one column per group:
+
+```
+time,temp,hum
+2027-01-01 20:31:05.123,21.5,40
+2027-01-01 20:31:06.124,21.6,40
+```
+
+- The names are optional (`value1`, `value2`, …). A regex without groups gives one column, the matched text.
+- A file name that ends in `.jsonl` gets one JSON object per line, with the time in UTC.
+- An existing file is continued, without a second header. If its columns are different, zyterm refuses to start.
+- It can be given up to 8 times. It also works with `--dump`, in background sessions and in a replay, where
+  the time is that of the replay.
+- Text that a spreadsheet would run as a formula, such as `=1+1`, gets a `'` in front. Numbers such as `-3.5` stay
+  numbers.
+- If the disk is full, zyterm says so once and goes on. Rows are written whole or not at all.
+- Colour codes are removed before matching. A file name can't contain a comma.
 
 ### Hooks and the trust boundary
 

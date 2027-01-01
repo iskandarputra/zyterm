@@ -22,6 +22,7 @@ _zyterm() {
         '--no-reconnect[exit on hang-up]'
         '--history[keep what you send, per adapter]'
         '--no-history[do not keep it]'
+        '*--extract[values from matching lines into a CSV file]:rule:'
         '--no-config[ignore config.conf and saved settings]'
         '--list[print the serial ports and exit]'
         '--no-lock[open a port another program has locked]'

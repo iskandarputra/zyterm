@@ -23,7 +23,8 @@
  *   ZYTERM_PORT   the device path or URL we're connected to
  *   ZYTERM_BAUD   serial baud (decimal; "0" for socket transports)
  *   ZYTERM_LINE   the matched RX line (MATCH event only)
- *   ZYTERM_MATCH  the regex's first capture group, or the full match
+ *   ZYTERM_MATCH  the regex's first group, or the full match without one
+ *   ZYTERM_1 to ZYTERM_9  its groups; unset for one that took no part
  *
  * Rate-limit: each hook fires at most once per 100 ms to keep a
  * device that endlessly spams "PANIC" from forking thousands of
@@ -51,6 +52,7 @@
 #define ZT_HOOK_MAX           16
 #define ZT_HOOK_RATE_LIMIT_MS 100
 #define ZT_HOOK_PIDS_MAX      32
+#define HOOK_GROUPS           9
 
 typedef struct {
     int             event; /* ZT_HOOK_EVENT_* */
@@ -93,11 +95,12 @@ extern char **environ;
  * fork in a process with other threads (--threaded reader, clipboard worker)
  * the child may only make async-signal-safe calls, and setenv() can deadlock on
  * a malloc lock another thread held (ZT-059). */
-static void run_shell_action(zt_ctx *c, const hook_t *h, const unsigned char *line,
-                             size_t line_len) {
-    char        baud[32], linev[1024 + 16], matchv[1024 + 16];
+static void run_shell_action(zt_ctx *c, const hook_t *h, const char *line,
+                             const regmatch_t *m) {
+    char        baud[32], linev[1024 + 16];
+    char       *group[HOOK_GROUPS + 1] = {0};
     char       *port = NULL, *pattern = NULL;
-    char       *add[5];
+    char       *add[4 + HOOK_GROUPS + 1];
     size_t      nadd = 0;
     const char *dev  = c->serial.device ? c->serial.device : "";
 
@@ -105,12 +108,19 @@ static void run_shell_action(zt_ctx *c, const hook_t *h, const unsigned char *li
     add[nadd++] = baud;
     if (asprintf(&port, "ZYTERM_PORT=%s", dev) < 0) port = NULL;
     if (port) add[nadd++] = port;
-    if (line && line_len > 0) {
-        int n = line_len < 1023 ? (int)line_len : 1023;
-        snprintf(linev, sizeof linev, "ZYTERM_LINE=%.*s", n, (const char *)line);
-        snprintf(matchv, sizeof matchv, "ZYTERM_MATCH=%.*s", n, (const char *)line);
+    if (line) {
+        snprintf(linev, sizeof linev, "ZYTERM_LINE=%.1023s", line);
         add[nadd++] = linev;
-        add[nadd++] = matchv; /* full match; group 1 left for v2 */
+        for (int i = 0; i <= HOOK_GROUPS; i++) {
+            const regmatch_t *g = &m[i == 0 && h->regex.re_nsub ? 1 : i];
+            char              name[8];
+            snprintf(name, sizeof name, i ? "%d" : "MATCH", i);
+            if (g->rm_so < 0) continue;
+            if (asprintf(&group[i], "ZYTERM_%s=%.*s", name, (int)(g->rm_eo - g->rm_so),
+                         line + g->rm_so) < 0)
+                group[i] = NULL;
+            if (group[i]) add[nadd++] = group[i];
+        }
     }
     if (h->pattern_src && asprintf(&pattern, "ZYTERM_PATTERN=%s", h->pattern_src) < 0)
         pattern = NULL;
@@ -151,6 +161,8 @@ static void run_shell_action(zt_ctx *c, const hook_t *h, const unsigned char *li
     free(envp);
     free(port);
     free(pattern);
+    for (int i = 0; i <= HOOK_GROUPS; i++)
+        free(group[i]);
 }
 
 static void run_send_action(zt_ctx *c, const hook_t *h) {
@@ -159,7 +171,8 @@ static void run_send_action(zt_ctx *c, const hook_t *h) {
     if (n > 0) c->core.tx_direct(c, (const unsigned char *)buf, n);
 }
 
-static void fire_hook(zt_ctx *c, hook_t *h, const unsigned char *line, size_t line_len) {
+/* @p line and its matches @p m, or NULL for an event without a line. */
+static void fire_hook(zt_ctx *c, hook_t *h, const char *line, const regmatch_t *m) {
     struct timespec now_ts;
     clock_gettime(CLOCK_MONOTONIC, &now_ts);
     if (h->t_last_fire.tv_sec != 0 &&
@@ -171,12 +184,12 @@ static void fire_hook(zt_ctx *c, hook_t *h, const unsigned char *line, size_t li
     if (h->send)
         run_send_action(c, h);
     else
-        run_shell_action(c, h, line, line_len);
+        run_shell_action(c, h, line, m);
 }
 
 /* ── parse "/regex/=action" or just "action" ───────────────────────────── */
 
-static int parse_match_spec(const char *spec, char **regex_out, char **action_out) {
+int rule_split(const char *spec, char **regex_out, char **action_out) {
     if (spec[0] != '/') return -1;
     /* find "/=" delimiter, honouring backslash escapes (\/ inside pattern) */
     const char *p   = spec + 1;
@@ -221,7 +234,7 @@ int hooks_register(zt_ctx *c, int event, const char *spec) {
 
     char *action = NULL;
     if (event == ZT_HOOK_EVENT_MATCH) {
-        if (parse_match_spec(spec, &h->pattern_src, &action) != 0) {
+        if (rule_split(spec, &h->pattern_src, &action) != 0) {
             log_notice(c, "hook: --on-match expects /PATTERN/=ACTION (got: %s)", spec);
             return -1;
         }
@@ -269,8 +282,8 @@ void hooks_on_line(zt_ctx *c, const unsigned char *line, size_t len) {
     for (int i = 0; i < st->count; i++) {
         hook_t *h = &st->hooks[i];
         if (!h->in_use || h->event != ZT_HOOK_EVENT_MATCH) continue;
-        int rr = regexec(&h->regex, buf, 0, NULL, 0);
-        if (rr == 0) fire_hook(c, h, line, len);
+        regmatch_t m[HOOK_GROUPS + 1];
+        if (regexec(&h->regex, buf, HOOK_GROUPS + 1, m, 0) == 0) fire_hook(c, h, buf, m);
     }
 }
 
@@ -279,7 +292,7 @@ void hooks_on_event(zt_ctx *c, int event) {
     hooks_state *st = (hooks_state *)c->ext.hooks;
     for (int i = 0; i < st->count; i++) {
         hook_t *h = &st->hooks[i];
-        if (h->in_use && h->event == event) fire_hook(c, h, NULL, 0);
+        if (h->in_use && h->event == event) fire_hook(c, h, NULL, NULL);
     }
 }
 

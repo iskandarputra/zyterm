@@ -462,10 +462,11 @@ static void dump_sink(zt_ctx *c, const unsigned char *buf, size_t n) {
             return;
         }
         if (c->ext.script) script_rx(c, p, k);
-        if (!c->ext.hooks) continue;
+        if (!c->ext.hooks && !c->ext.extract) continue;
         for (size_t i = 0; i < k; i++) {
             if (p[i] == '\n' || s_dump_line.len == sizeof s_dump_line.buf) {
                 hooks_on_line(c, s_dump_line.buf, s_dump_line.len);
+                extract_on_line(c, s_dump_line.buf, s_dump_line.len);
                 s_dump_line.len = 0;
             }
             if (p[i] != '\n' && p[i] != '\r') s_dump_line.buf[s_dump_line.len++] = p[i];
@@ -515,6 +516,7 @@ int run_dump(zt_ctx *c, int seconds) {
     }
     if (c->ext.script) script_stop(c, zt_g_quit ? "stopped" : "the capture ended first");
     if (scripted && !rc) rc = c->ext.script_rc;
+    /* Not for --extract: of an unfinished line, the last value may be cut. */
     if (s_dump_line.len > 0) hooks_on_line(c, s_dump_line.buf, s_dump_line.len);
     struct timespec t;
     now(&t);

@@ -188,13 +188,19 @@ void flush_unsent(zt_ctx *c) {
  * modules can inject device TX or deliver a decoded RX line through the ctx
  * without naming these loop/render symbols (INVARIANTS §8). This lives in the
  * loop layer, which may legitimately name render_rx and the send primitives. */
+/* Every finished line of the device. */
+static void on_line(zt_ctx *c, const unsigned char *line, size_t len) {
+    hooks_on_line(c, line, len);
+    extract_on_line(c, line, len);
+}
+
 void loop_wire_sinks(zt_ctx *c) {
     if (!c) return;
     c->core.rx_sink      = render_rx;
     c->core.rx_frame_end = render_end_line;
     c->core.tx_direct    = direct_send;
     c->core.tx_trickle   = trickle_send;
-    c->core.line_hook    = hooks_on_line;
+    c->core.line_hook    = on_line;
     c->core.input_notify = http_notify_input;
     c->core.send_file    = xfer_send_file;
 }

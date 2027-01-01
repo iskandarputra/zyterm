@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Homebrew: `brew install iskandarputra/zyterm/zyterm`, on Linux and on macOS (beta).
 - Plain `zyterm` opens a list of serial ports with the name of each adapter. An adapter that is plugged in
   while the list is open appears at once. `--list` prints the same for scripts.
+- `--extract '/temp=([0-9.]+)/=log.csv,temp'` writes values from the device's lines to a CSV or JSON lines file.
+- Hooks get the groups of their regex as `ZYTERM_1` to `ZYTERM_9`.
 - `--history` keeps the lines you send for the next session, in a private file per adapter. Off by default;
   nothing typed at a password prompt is kept (ADR-0016).
 - Snippets: named commands in `~/.config/zyterm/snippets`. `Ctrl+A .` now searches them and the history,
@@ -29,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of the data. `--no-lock` opens the port anyway.
 
 ### Changed
+- `ZYTERM_MATCH` in a hook is now the first group of the regex, or the matched text, as documented in the
+  source. It used to be the whole line, which is in `ZYTERM_LINE`.
 - Pasting several lines keeps the screen live, and `Esc` stops it. It follows `--pace`. One pasted line
   waits in the input line for `Enter`, and control characters in a paste are no longer commands.
 - A command-line flag now wins over `--profile` wherever it stands on the line, also after a reload.
