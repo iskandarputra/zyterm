@@ -189,11 +189,12 @@ Profiles are persisted at `~/.config/zyterm/<name>.conf` — not `~/.zyterm/prof
 | Flag | Argument | Default | Behaviour |
 | --- | --- | --- | --- |
 | `--on-match` | `/RE/=CMD` | — | Run shell `CMD` when an RX line matches the POSIX ERE. Use a `send:BYTES` action (with `\r \n \xNN` escapes) to inject TX instead of spawning a shell (`src/main.c:650`). |
+| `--extract` | `/RE/=FILE[,name,…]` | — | For each RX line that matches, add a row to `FILE`: the time, then one column per group. CSV, or JSON lines if the name ends in `.jsonl`. Repeatable, up to 8. See [Values into a table](../guide/automation.md#values-into-a-table). |
 | `--on-connect` | `<cmd>` | — | Fire after the device opens, including on every reconnect (`src/main.c:651`). |
 | `--on-disconnect` | `<cmd>` | — | Fire when the device closes or hangs up (`src/main.c:652`). |
 
 Hooks receive these environment variables: `ZYTERM_PORT`, `ZYTERM_BAUD`, `ZYTERM_LINE`,
-`ZYTERM_PATTERN`. See the [automation guide](../guide/automation.md) for recipes.
+`ZYTERM_PATTERN`, `ZYTERM_MATCH`, and `ZYTERM_1` to `ZYTERM_9` for the groups. See the [automation guide](../guide/automation.md) for recipes.
 
 ## Meta
 

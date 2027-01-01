@@ -45,6 +45,7 @@ absent or marked deferred below is not a working feature.
 | Output filter | ✅ | `--filter <cmd>` pipes RX through an external command (`src/ext/filter.c`). |
 | Event hooks | ✅ | `--on-match /RE/=CMD`, `--on-connect`, `--on-disconnect`; `send:` action injects TX (`src/ext/hooks.c`). |
 | History, snippets, finder | ✅ | `--history` saves per adapter (`src/ext/history.c`, [ADR-0016](../decisions/0016-history-on-disk-opt-in.md)); `Ctrl+A .` searches history and snippets (`src/tui/fuzzy.c`). |
+| Values into a table | ✅ | `--extract` to CSV or JSON lines (`src/ext/extract.c`). |
 | Saved settings | ✅ | Per adapter (`devices/<id>.conf`) and for every port (`config.conf`), loaded by themselves (`src/ext/profile.c`). |
 | Profiles | ✅ | `--profile` / `--profile-save`, persisted at `~/.config/zyterm/<name>.conf`, inotify hot-reload (`src/ext/profile.c`, `profile_watch.c`). |
 | Recording (asciinema) | ✅ | `--rec <file>` cast capture (`src/log/record_cast.c`). |

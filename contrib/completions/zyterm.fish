@@ -22,6 +22,7 @@ complete -c zyterm -l reconnect -d 'reopen on hang-up (default)'
 complete -c zyterm -l no-reconnect -d 'exit on hang-up'
 complete -c zyterm -l history -d 'keep what you send, per adapter'
 complete -c zyterm -l no-history -d 'do not keep it'
+complete -c zyterm -l extract -d 'values from matching lines into a CSV file' -x
 complete -c zyterm -l no-config -d 'ignore config.conf and saved settings'
 complete -c zyterm -l list -d 'print the serial ports and exit'
 complete -c zyterm -l no-lock -d 'open a port another program has locked'

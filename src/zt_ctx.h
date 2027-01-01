@@ -608,7 +608,9 @@ typedef struct zt_ctx {
 
         /* event hooks (--on-match / --on-connect / --on-disconnect).
          * Opaque to ctx consumers; managed entirely by ext/hooks.c. */
-        void *hooks;
+        void              *hooks;
+
+        struct zt_extract *extract; /**< --extract, or NULL. See ext/extract.c. */
 
         /* --script / Ctrl+A z, ext/script.c */
         struct zt_script *script;        /**< The running one, or NULL.         */

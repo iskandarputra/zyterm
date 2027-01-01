@@ -91,6 +91,17 @@ void zt_config_path(const char *file, char *out, size_t cap);
 /** Create the folders above @p path, for this user only. */
 void zt_make_parent(const char *path);
 
+/** Split "/REGEX/=REST" into its parts (caller frees both). -1 if it is not one. */
+int rule_split(const char *spec, char **regex_out, char **rest_out);
+
+/* ── ext/extract.c ─────────────────────────────────────────────────────── */
+/** --extract '/RE/=FILE,name,...'. NULL, or what is wrong with @p spec. */
+const char *extract_add(zt_ctx *c, const char *spec);
+/** Open the files. NULL, or what is wrong with @p file. */
+const char *extract_open(zt_ctx *c, const char **file);
+void        extract_on_line(zt_ctx *c, const unsigned char *line, size_t len);
+void        extract_free(zt_ctx *c);
+
 /* ── ext/history.c ─────────────────────────────────────────────────────── */
 /** Load this port's history, if --history is on and the port is known by now. */
 void history_open(zt_ctx *c);
