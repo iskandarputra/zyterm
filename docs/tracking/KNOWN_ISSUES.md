@@ -36,7 +36,6 @@ HOW TO ADD A DEFECT
 | ID | Sev | Area | Location | Status | What's wrong → fix direction |
 |----|-----|------|----------|--------|------------------------------|
 
-| ZT-078 | ⚪ | dead code | `src/proto/xmodem.c`, `src/tui/pager.c` | open | The file-transfer engines and the pager have no flag or key in the shipped binary → add a UI entry point, or remove them. |
 | ZT-079 | ⚪ | blocking-in-loop | `src/serial/transport.c` | open | Each reconnect attempt to a `tcp://` peer resolves and connects on the main thread, so the UI can pause for the connect timeout, or longer on slow DNS → connect asynchronously. |
 
 ## Resolved
@@ -58,6 +57,7 @@ Found while redesigning the interface. Regression tests: `tests/unit/test_ui.c`.
 | ZT-088 | 🟠 | tui | **Fixed** — The command finder and bookmark list did not mark themselves open, so live output painted over them. `src/tui/dialog.c`. |
 | ZT-089 | ⚪ | search | **Fixed** — A match on the newest line stayed just off screen. The view now goes all the way down for it, and `n`/`N` keep working there. `src/tui/search.c`. |
 | ZT-090 | ⚪ | tui | **Fixed** — A redraw in the live view drew the scrollbar, and the next lines scrolled pieces of it up the screen. It now shows only while scrolled back. `src/tui/scrollback_view.c`. |
+| ZT-078 | ⚪ | dead code | **Fixed** — `Ctrl+A u` / `U` and `--send` / `--receive` start transfers (`src/loop/xfer.c`), and YMODEM receive is native instead of calling `rz`. The unused pager was removed; PgUp/PgDn, the wheel and `n`/`N` cover it. |
 
 ### 2026-12 wave — full source audit (ZT-051 … ZT-077)
 
@@ -199,4 +199,4 @@ don't-regress rule in [INVARIANTS.md](../invariants/INVARIANTS.md):
 - **F — Advertised-but-dead code** (ZT-008, ZT-019, ZT-023): the fuzzy finder is wired and bounded;
   the OSC 8 rewrite + its inert toggle were removed (2026-07-04) → [STATUS.md](STATUS.md).
 
-_Last updated: 2027-01-01 — ZT-080 … ZT-090 fixed; ZT-078 and ZT-079 open._
+_Last updated: 2027-01-01 — ZT-078 and ZT-080 … ZT-090 fixed; ZT-079 open._

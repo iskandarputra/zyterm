@@ -47,6 +47,9 @@ and `--profile-save` modes.
 | `--dtr` | `<on\|off>` | — | Set DTR after opening the port, and again after every reconnect. Without it zyterm leaves DTR alone; Linux raises DTR and RTS when a port is opened, so a board may see a short pulse before `off` takes effect. Local ports only. |
 | `--rts` | `<on\|off>` | — | The same for RTS. Refused together with `--flow r` or `--rs485`, where the driver controls RTS. |
 | `--rs485` | `[=<opts>]` | off | Turn on the kernel's RS-485 mode (`TIOCSRS485`). Comma-separated options: `rts-on-send` (the default), `rts-after-send`, `rx-during-tx`, `delay-before=<ms>`, `delay-after=<ms>` (0–1000). Fails if the driver has no RS-485 support, and names every option the driver ignored. The previous settings are restored on exit. The value needs the `=`. Linux only, and not yet tried on real hardware. |
+| `--send` | `<file>` | — | Send one file, then exit: status 0 when the device confirmed it, 1 otherwise. No interface; progress goes to stderr. Services such as `--http`, `--filter` and `--threaded` are ignored. |
+| `--receive` | `<path>` | — | Receive, then exit 0 or 1. `<path>` is a directory; with `--protocol xmodem`, which carries no name, it is the file to create. Existing files are never replaced: YMODEM and ZMODEM pick a new name, XMODEM refuses. |
+| `--protocol` | `<name>` | `ymodem` | `ymodem`, `xmodem` or `zmodem` for the two options above. ZMODEM runs `sz` / `rz` from the `lrzsz` package. |
 | `--reconnect` | — | **ON** | Auto-reopen on hang-up. This is the default; the flag is for overriding a profile (`src/main.c:505`). |
 | `--no-reconnect` | — | — | Exit on serial hang-up instead of reopening (`src/main.c:506`). |
 | `--port-glob` | `<pat>` | — | Re-resolve the device on every reconnect, e.g. `"/dev/ttyUSB*"`. Makes `<DEVICE>` optional (`src/main.c:635`, `:713`). |

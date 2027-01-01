@@ -312,6 +312,17 @@ int zt_write_all(int fd, const void *buf, size_t n) {
     return 0;
 }
 
+int zt_rename_noreplace(const char *from, const char *to) {
+    int rc = renameat2(AT_FDCWD, from, AT_FDCWD, to, RENAME_NOREPLACE);
+    if (rc == 0 || (errno != EINVAL && errno != ENOSYS)) return rc;
+    /* This filesystem can't do it in one step. */
+    if (access(to, F_OK) == 0) {
+        errno = EEXIST;
+        return -1;
+    }
+    return rename(from, to);
+}
+
 int zt_write_cstr(int fd, const char *s) {
     if (!s) return 0;
     return zt_write_all(fd, s, strlen(s));

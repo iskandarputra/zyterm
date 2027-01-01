@@ -1,22 +1,22 @@
 /**
  * @file xmodem.c
- * @brief XMODEM-CRC file transfer (send + receive).
+ * @brief File transfer: XMODEM and YMODEM built in, ZMODEM through lrzsz.
  *
- * Classic 128-byte-block XMODEM with CRC-16-CCITT trailer. Supports the
- * conventional receiver-initiated handshake:
+ *     receiver: 'C' 'C' ...   (asks for CRC blocks; NAK asks for checksums)
+ *     sender:   SOH|STX  n  ~n  128|1024 bytes  crc
+ *     receiver: ACK, or NAK to have the block sent again
+ *     sender:   EOT           receiver: ACK
  *
- *     RX: 'C' 'C' 'C' ...    (every 1s for up to 1 minute, polling)
- *     TX: <SOH> <n> <~n> <128 bytes> <crc-hi> <crc-lo>
- *     RX: <ACK>              or <NAK> to retransmit
- *     TX: <EOT>
- *     RX: <ACK>
+ * YMODEM puts a block 0 with the file name and size before each file and ends
+ * the batch with an empty one.
  *
- * This implementation respects the existing @ref zt_ctx serial FD; the
- * user is expected to have set up the device already (stop bits, parity,
- * baud, etc.).
+ * Every wait goes through io_wait(). The main loop wires it to a function that
+ * also serves the keyboard, the screen and the network clients, so a transfer
+ * never freezes them and Esc can end it (INVARIANTS §3). Unwired, as in the unit
+ * tests, it is a plain poll().
  *
- * Timeouts are generous (1 s per ACK, 10 retries per block) because RTOS
- * targets often pause the CPU to process command output.
+ * Everything read here comes from the device and is untrusted, the file name in
+ * block 0 most of all: see safe_name().
  *
  * @author  Iskandar Putra (www.iskandarputra.com)
  * @copyright Copyright (c) 2026 Iskandar Putra. All rights reserved.
@@ -27,527 +27,678 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdarg.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/time.h>
+#include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
-#define XM_SOH        0x01
-#define XM_STX        0x02 /* YMODEM 1K */
+#define XM_SOH        0x01 /* 128-byte block  */
+#define XM_STX        0x02 /* 1024-byte block */
 #define XM_EOT        0x04
 #define XM_ACK        0x06
+#define XM_BS         0x08
 #define XM_NAK        0x15
 #define XM_CAN        0x18
 #define XM_C          'C'
 #define XM_PAD        0x1A
 
-#define XM_BLK        128
 #define XM_RETRY      10
 #define XM_TIMEOUT_MS 1000
-/* A 1K block takes over a second at 9600 baud, all of it queued in the kernel
- * by the time we start waiting for the answer. */
-#define XM_ACK_TIMEOUT_MS 5000
+#define XM_HANDSHAKE  60 /* seconds to wait for the other side to start */
+#define XM_ACK_MS     5000
 
-/* Wait for a single byte with timeout. -1 on timeout / error. */
-static int read_byte(int fd, int timeout_ms) {
-    struct pollfd p = {.fd = fd, .events = POLLIN};
-    int           r = poll(&p, 1, timeout_ms);
-    if (r <= 0) return -1;
-    unsigned char b;
-    ssize_t       n = read(fd, &b, 1);
-    if (n != 1) return -1;
-    return (int)b;
+/* Results of the read functions below zero. */
+#define IO_TIMEOUT -1
+#define IO_END     -2 /* cancelled here, link gone, or cancelled by the device */
+
+/* ------------------------------ I/O --------------------------------------- */
+
+__attribute__((format(printf, 2, 3))) static int fail(zt_ctx *c, const char *fmt, ...) {
+    if (c->xfer.err[0]) return -1; /* the first reason is the real one */
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(c->xfer.err, sizeof c->xfer.err, fmt, ap);
+    va_end(ap);
+    return -1;
 }
 
-/* The serial fd is O_NONBLOCK, and a 1K block is bigger than many UART TX
- * queues: EAGAIN means "wait for room", not failure (ZT-061). */
-static int write_all(int fd, const void *buf, size_t n) {
-    const unsigned char *p = buf;
+static void begin(zt_ctx *c, const char *path) {
+    c->xfer.err[0] = '\0';
+    c->xfer.done = c->xfer.total = 0;
+    c->xfer.pos = c->xfer.len = 0;
+    const char *base          = strrchr(path, '/');
+    snprintf(c->xfer.name, sizeof c->xfer.name, "%s", base ? base + 1 : path);
+}
+
+/* >0: something in @p p is ready. 0: nothing for @p ms. -1: cancelled. */
+static int io_wait(zt_ctx *c, struct pollfd *p, size_t n, int ms) {
+    if (c->core.io_wait) return c->core.io_wait(c, p, n, ms);
+    int r;
+    do
+        r = poll(p, n, ms);
+    while (r < 0 && errno == EINTR);
+    return r;
+}
+
+/* Milliseconds @p n bytes need on the wire. A 1K block takes a second at 9600
+ * baud and half a minute at 300, all of it queued in the kernel by the time the
+ * sender starts to wait for an answer. */
+static int wire_ms(const zt_ctx *c, size_t n) {
+    if (c->serial.is_socket || c->serial.baud == 0) return 0;
+    return (int)(n * 10u * 1000u / c->serial.baud);
+}
+
+/* Next byte from the device, telnet negotiation removed. */
+static int get(zt_ctx *c, int ms) {
+    for (;;) {
+        while (c->xfer.pos < c->xfer.len) {
+            unsigned char b = c->xfer.buf[c->xfer.pos++];
+            if (!c->serial.telnet || telnet_rx_filter(&c->serial.telnet_rx_st, &b, 1)) return b;
+        }
+        struct pollfd p = {.fd = c->serial.fd, .events = POLLIN};
+        int           r = io_wait(c, &p, 1, ms);
+        if (r == 0) return IO_TIMEOUT;
+        if (r < 0) {
+            fail(c, "cancelled");
+            return IO_END;
+        }
+        ssize_t n = read(c->serial.fd, c->xfer.buf, sizeof c->xfer.buf);
+        if (n > 0) {
+            c->xfer.pos = 0;
+            c->xfer.len = (size_t)n;
+            c->core.rx_bytes += (uint64_t)n;
+            continue;
+        }
+        if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+        /* A VMIN=0 tty reads 0 when idle; with HUP, or on a socket, it is over. */
+        if (n == 0 && !c->serial.is_socket && !(p.revents & (POLLHUP | POLLERR)))
+            return IO_TIMEOUT;
+        fail(c, "the connection was lost");
+        return IO_END;
+    }
+}
+
+static int put_raw(zt_ctx *c, const unsigned char *p, size_t n) {
     while (n > 0) {
-        ssize_t w = write(fd, p, n);
+        ssize_t w = write(c->serial.fd, p, n);
         if (w > 0) {
             p += w;
             n -= (size_t)w;
+            c->core.tx_bytes += (uint64_t)w;
             continue;
         }
         if (w < 0 && errno == EINTR) continue;
-        if (w < 0 && errno != EAGAIN && errno != EWOULDBLOCK) return -1;
-        struct pollfd pf = {.fd = fd, .events = POLLOUT};
-        int           r  = poll(&pf, 1, XM_ACK_TIMEOUT_MS);
-        if (r == 0 || (r < 0 && errno != EINTR)) return -1; /* line wedged */
+        if (w < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
+            return fail(c, "write failed: %s", strerror(errno));
+        /* Full TX queue: wait for room (ZT-061). */
+        struct pollfd pf = {.fd = c->serial.fd, .events = POLLOUT};
+        int           r  = io_wait(c, &pf, 1, XM_ACK_MS + wire_ms(c, 4096));
+        if (r < 0) return fail(c, "cancelled");
+        if (r == 0) return fail(c, "the port accepts no data (flow control?)");
     }
     return 0;
 }
 
-/* Drop bytes that arrived before the block we are about to send: a receiver
- * repeats its 'C' while waiting, and a stale one must not be taken for the
- * answer to that block. */
-static void drain_input(int fd) {
-    unsigned char junk[64];
-    struct pollfd p = {.fd = fd, .events = POLLIN};
-    while (poll(&p, 1, 0) > 0 && (p.revents & POLLIN) && read(fd, junk, sizeof junk) > 0) {}
-}
-
-/* Wait for the receiver's verdict, skipping line noise and repeated 'C's.
- * Returns XM_ACK, XM_NAK, XM_CAN or -1 on timeout. */
-static int read_verdict(int fd) {
-    for (int skipped = 0; skipped < 256; skipped++) {
-        int b = read_byte(fd, XM_ACK_TIMEOUT_MS);
-        if (b < 0 || b == XM_ACK || b == XM_NAK || b == XM_CAN) return b;
+static int put(zt_ctx *c, const unsigned char *p, size_t n) {
+    if (!c->serial.telnet) return put_raw(c, p, n);
+    unsigned char esc[512];
+    while (n > 0) {
+        size_t k = n < sizeof esc / 2 ? n : sizeof esc / 2;
+        if (put_raw(c, esc, telnet_tx_escape(p, k, esc, sizeof esc)) != 0) return -1;
+        p += k;
+        n -= k;
     }
-    return -1;
+    return 0;
 }
 
-/* Send one block until it is ACKed. Returns 0, or -1 on CAN / retries out. */
-static int send_block(int fd, const unsigned char *block, size_t n) {
-    for (int retries = XM_RETRY; retries > 0; retries--) {
-        if (write_all(fd, block, n) != 0) return -1;
-        int v = read_verdict(fd);
-        if (v == XM_ACK) return 0;
-        if (v == XM_CAN) return -1;
+static int put1(zt_ctx *c, unsigned char b) {
+    return put(c, &b, 1);
+}
+
+/* Tell the other side to stop. Two CANs are enough; the backspaces wipe what a
+ * shell echoes if nobody was listening. */
+static void send_cancel(zt_ctx *c) {
+    static const unsigned char s[] = {XM_CAN, XM_CAN, XM_CAN, XM_CAN, XM_CAN,
+                                      XM_BS,  XM_BS,  XM_BS,  XM_BS,  XM_BS};
+    if (c->serial.fd >= 0) (void)!write(c->serial.fd, s, sizeof s);
+}
+
+/* Throw away input until the line has been quiet for @p ms. */
+static int purge(zt_ctx *c, int ms) {
+    int can = 0;
+    for (int i = 0; i < 65536; i++) {
+        int b = get(c, ms);
+        if (b == IO_TIMEOUT) return 0;
+        if (b == IO_END) return IO_END;
+        can = b == XM_CAN ? can + 1 : 0;
+        if (can >= 2) {
+            fail(c, "cancelled by the device");
+            return IO_END;
+        }
     }
-    return -1;
+    return 0;
 }
 
-/* End of file. YMODEM receivers NAK the first EOT on purpose to rule out line
- * noise, so it has to be repeated until ACKed. */
-static int send_eot(int fd) {
+/* ------------------------------ sender ------------------------------------ */
+
+/* Send one block (or an EOT) until it is ACKed, at most @p max times, waiting
+ * @p ms for each answer. */
+static int send_block(zt_ctx *c, const unsigned char *block, size_t n, int max, int ms) {
+    for (int tries = 0; tries < max; tries++) {
+        /* A late answer to the block before must not be taken for this one's. */
+        if (purge(c, 0) != 0) return -1;
+        if (put(c, block, n) != 0) return -1;
+        for (int can = 0;;) {
+            int b = get(c, ms + wire_ms(c, n));
+            if (b == XM_ACK) return 0;
+            if (b == IO_END) return -1;
+            if (b == IO_TIMEOUT || b == XM_NAK) break;
+            can = b == XM_CAN ? can + 1 : 0; /* anything else is line noise */
+            if (can >= 2) return fail(c, "cancelled by the device");
+        }
+    }
+    return fail(c, "no answer from the device after %d tries", max);
+}
+
+static int send_data(zt_ctx *c, int num, const unsigned char *data, size_t n, size_t size,
+                     bool crc, unsigned char pad) {
+    unsigned char b[3 + 1024 + 2];
+    b[0] = size == 1024 ? XM_STX : XM_SOH;
+    b[1] = (unsigned char)num;
+    b[2] = (unsigned char)~num;
+    memset(b + 3, pad, size);
+    memcpy(b + 3, data, n);
+    size_t end = 3 + size;
+    if (crc) {
+        unsigned v = crc16_xmodem(b + 3, size);
+        b[end++]   = (unsigned char)(v >> 8);
+        b[end++]   = (unsigned char)v;
+    } else {
+        unsigned char sum = 0;
+        for (size_t i = 0; i < size; i++)
+            sum = (unsigned char)(sum + b[3 + i]);
+        b[end++] = sum;
+    }
+    /* An empty block 0 ends the batch. The files are safe by then, and a receiver
+     * that leaves at once may take its last ACK with it: don't wait long. */
+    if (num == 0 && data[0] == 0) return send_block(c, b, end, 3, XM_TIMEOUT_MS);
+    return send_block(c, b, end, XM_RETRY, XM_ACK_MS);
+}
+
+static int send_body(zt_ctx *c, FILE *fp, size_t size, bool crc) {
+    unsigned char data[1024];
+    for (int num = 1;; num++) {
+        size_t n = fread(data, 1, size, fp);
+        if (n == 0) break;
+        if (send_data(c, num, data, n, size, crc, XM_PAD) != 0) return -1;
+        c->xfer.done += n;
+    }
+    if (ferror(fp)) return fail(c, "reading the file failed");
     unsigned char eot = XM_EOT;
-    return send_block(fd, &eot, 1);
+    return send_block(c, &eot, 1, XM_RETRY, XM_ACK_MS);
+}
+
+/* Wait for the receiver to ask for data. Returns XM_C, XM_NAK or -1. Boards
+ * print text first, and its capital Cs are no request: a request is followed by
+ * silence or by more of the same. Text goes to the screen, where "command not
+ * found" explains the failure. */
+static int wait_receiver(zt_ctx *c, int seconds) {
+    struct timespec t0, t;
+    now(&t0);
+    for (int can = 0;;) {
+        now(&t);
+        if (ts_diff_sec(&t, &t0) > seconds) return fail(c, "the device did not ask for a file");
+        int b = get(c, XM_TIMEOUT_MS);
+        if (b == IO_END) return -1;
+        if (b == IO_TIMEOUT) continue;
+        can = b == XM_CAN ? can + 1 : 0;
+        if (can >= 2) return fail(c, "cancelled by the device");
+        if (b == XM_C || b == XM_NAK) {
+            int next = get(c, 50);
+            if (next == IO_END) return -1;
+            if (next == IO_TIMEOUT || next == b) return b;
+            c->xfer.pos--; /* text: look at that byte again */
+        }
+        unsigned char ch = (unsigned char)b;
+        if (c->core.rx_sink && b != XM_NAK && b != XM_CAN) c->core.rx_sink(c, &ch, 1);
+    }
+}
+
+static FILE *open_source(zt_ctx *c, const char *path) {
+    struct stat st;
+    FILE       *fp = fopen(path, "rb");
+    if (!fp || fstat(fileno(fp), &st) != 0) {
+        fail(c, "%s: %s", path, strerror(errno));
+        if (fp) fclose(fp);
+        return NULL;
+    }
+    if (S_ISDIR(st.st_mode)) {
+        fail(c, "%s is a directory", path);
+        fclose(fp);
+        return NULL;
+    }
+    c->xfer.total = (uint64_t)st.st_size;
+    return fp;
 }
 
 int xmodem_send(zt_ctx *c, const char *path) {
     if (!c || c->serial.fd < 0 || !path) return -1;
-    FILE *fp = fopen(path, "rb");
-    if (!fp) {
-        set_flash(c, "xmodem: open %s: %s", path, strerror(errno));
-        return -1;
-    }
+    begin(c, path);
+    FILE *fp = open_source(c, path);
+    if (!fp) return -1;
+    int want = wait_receiver(c, XM_HANDSHAKE);
+    int rc   = want < 0 ? -1 : send_body(c, fp, 128, want == XM_C);
+    fclose(fp);
+    if (rc != 0) send_cancel(c);
+    return rc;
+}
 
-    log_notice(c, "xmodem send: waiting for receiver 'C'...");
-    int handshake = -1;
-    for (int i = 0; i < 60; i++) {
-        handshake = read_byte(c->serial.fd, XM_TIMEOUT_MS);
-        if (handshake == XM_C || handshake == XM_NAK) break;
-    }
-    if (handshake != XM_C && handshake != XM_NAK) {
-        fclose(fp);
-        set_flash(c, "xmodem: no handshake");
-        return -1;
-    }
-    bool use_crc = (handshake == XM_C);
-    log_notice(c, "xmodem: starting (%s, 128-byte blocks)", use_crc ? "CRC" : "checksum");
-    drain_input(c->serial.fd);
-
-    unsigned char block[3 + XM_BLK + 2];
-    int           blknum = 1;
-    size_t        total  = 0;
-    while (1) {
-        memset(block + 3, XM_PAD, XM_BLK);
-        size_t r = fread(block + 3, 1, XM_BLK, fp);
-        if (r == 0) break;
-        block[0] = XM_SOH;
-        block[1] = (unsigned char)(blknum & 0xFF);
-        block[2] = (unsigned char)(~(blknum & 0xFF) & 0xFF);
-        if (use_crc) {
-            uint32_t crc          = crc16_xmodem(block + 3, XM_BLK);
-            block[3 + XM_BLK]     = (unsigned char)((crc >> 8) & 0xFF);
-            block[3 + XM_BLK + 1] = (unsigned char)(crc & 0xFF);
-        } else {
-            unsigned cs = 0;
-            for (int j = 0; j < XM_BLK; j++)
-                cs += block[3 + j];
-            block[3 + XM_BLK] = (unsigned char)(cs & 0xFF);
-        }
-        size_t bn = use_crc ? (3 + XM_BLK + 2) : (3 + XM_BLK + 1);
-
-        if (send_block(c->serial.fd, block, bn) != 0) {
-            fclose(fp);
-            set_flash(c, "xmodem: block %d failed", blknum);
-            unsigned char cancel[2] = {XM_CAN, XM_CAN};
-            (void)write_all(c->serial.fd, cancel, 2);
-            return -1;
-        }
-        total += r;
-        blknum++;
-        set_flash(c, "xmodem: sent %zu bytes (%d blocks)", total, blknum - 1);
+int ymodem_send(zt_ctx *c, const char *path) {
+    if (!c || c->serial.fd < 0 || !path) return -1;
+    begin(c, path);
+    FILE *fp = open_source(c, path);
+    if (!fp) return -1;
+    /* "name\0size", and the size must survive a very long name. */
+    unsigned char head[128] = {0};
+    int           n         = snprintf((char *)head, 100, "%s", c->xfer.name);
+    if (n > 99) n = 99;
+    snprintf((char *)head + n + 1, sizeof head - (size_t)n - 1, "%llu",
+             (unsigned long long)c->xfer.total);
+    int rc = -1;
+    if (wait_receiver(c, XM_HANDSHAKE) >= 0 &&
+        send_data(c, 0, head, sizeof head, 128, true, 0) == 0 && wait_receiver(c, 10) >= 0 &&
+        send_body(c, fp, 1024, true) == 0) {
+        rc = 0;
+        /* The file is there. Close the batch, but a receiver that is already
+         * gone changes nothing. */
+        memset(head, 0, sizeof head);
+        if (wait_receiver(c, 3) >= 0) (void)send_data(c, 0, head, sizeof head, 128, true, 0);
+        c->xfer.err[0] = '\0';
     }
     fclose(fp);
-    if (send_eot(c->serial.fd) != 0) {
-        set_flash(c, "xmodem: receiver did not confirm end of file");
-        return -1;
+    if (rc != 0) send_cancel(c);
+    return rc;
+}
+
+/* ------------------------------ receiver ---------------------------------- */
+
+typedef struct {
+    unsigned char num;
+    size_t        size;
+    unsigned char data[1024];
+} block;
+
+enum { GOT_BLOCK, GOT_EOT, GOT_BAD, GOT_JUNK, GOT_NOTHING, GOT_END };
+
+/* Read one block. A damaged one is GOT_BAD and bytes that are no block at all,
+ * such as boot text, are GOT_JUNK; both come with the line already quiet so
+ * that a NAK gets a clean answer. */
+static int read_block(zt_ctx *c, block *b, bool crc, int ms) {
+    int h = get(c, ms);
+    if (h == IO_TIMEOUT) return GOT_NOTHING;
+    if (h == IO_END) return GOT_END;
+    if (h == XM_EOT) {
+        /* A real EOT stands alone. Followed by more, it was a broken header. */
+        int next = get(c, 50);
+        if (next < 0) return GOT_EOT; /* also when the sender hangs up */
+        return purge(c, 200) == 0 ? GOT_BAD : GOT_END;
     }
-    log_notice(c, "xmodem: OK — %zu bytes in %d blocks", total, blknum - 1);
+    if (h == XM_CAN && get(c, XM_TIMEOUT_MS) == XM_CAN) {
+        fail(c, "cancelled by the device");
+        return GOT_END;
+    }
+    if (h != XM_SOH && h != XM_STX) return purge(c, 200) == 0 ? GOT_JUNK : GOT_END;
+
+    unsigned char raw[2 + 1024 + 2];
+    b->size  = h == XM_STX ? 1024 : 128;
+    size_t n = 2 + b->size + (crc ? 2 : 1);
+    for (size_t i = 0; i < n; i++) {
+        int x = get(c, XM_TIMEOUT_MS);
+        if (x == IO_END) return GOT_END;
+        if (x < 0) return GOT_BAD; /* cut short: silent for a second already */
+        raw[i] = (unsigned char)x;
+    }
+    b->num = raw[0];
+    memcpy(b->data, raw + 2, b->size);
+    bool good = (raw[0] ^ raw[1]) == 0xFF;
+    if (crc) {
+        unsigned v = crc16_xmodem(b->data, b->size);
+        good       = good && raw[n - 2] == (v >> 8) && raw[n - 1] == (v & 0xFF);
+    } else {
+        unsigned char sum = 0;
+        for (size_t i = 0; i < b->size; i++)
+            sum = (unsigned char)(sum + b->data[i]);
+        good = good && raw[n - 1] == sum;
+    }
+    if (good) return GOT_BLOCK;
+    return purge(c, 50) == 0 ? GOT_BAD : GOT_END;
+}
+
+static int store(zt_ctx *c, FILE *fp, const unsigned char *p, size_t n) {
+    if (fwrite(p, 1, n, fp) != n)
+        return fail(c, "writing the file failed: %s", strerror(errno));
+    c->xfer.done += n;
     return 0;
 }
 
-/* Robust block fwrite: returns 0 on success, -1 on short write. fwrite's
- * short returns happen on full disks, broken pipes, or fclose'd streams;
- * silently ignoring them produces files that look complete but are
- * truncated. */
-static int xm_write_block(FILE *fp, const unsigned char *data, size_t n) {
-    if (fwrite(data, 1, n, fp) != n) return -1;
-    return 0;
+/* Receive blocks 1, 2, 3 ... up to EOT. @p size is the length from block 0, or
+ * -1 when unknown. XMODEM has no length, so the padding of the last block is
+ * removed by guess; that needs one block of delay. */
+static int receive_body(zt_ctx *c, FILE *fp, long long size, bool allow_sum) {
+    block         b;
+    unsigned char last[1024], num = 1;
+    size_t        last_n  = 0;
+    bool          started = false, nak = false, crc = true;
+    int           bad = 0;
+    for (int asked = 0;;) {
+        if (!started && !nak) {
+            if (asked++ >= XM_HANDSHAKE) return fail(c, "the device did not send a file");
+            crc = !allow_sum || asked <= 5; /* then settle for checksums */
+            if (put1(c, crc ? XM_C : XM_NAK) != 0) return -1;
+        }
+        nak     = false;
+        int got = read_block(c, &b, crc, started ? 10 * XM_TIMEOUT_MS : XM_TIMEOUT_MS);
+        if (got == GOT_END) return -1;
+        if (got == GOT_EOT) {
+            (void)put1(c, XM_ACK);
+            while (size < 0 && last_n > 0 && last[last_n - 1] == XM_PAD)
+                last_n--;
+            if (last_n && store(c, fp, last, last_n) != 0) return -1;
+            if (size >= 0 && c->xfer.done != (uint64_t)size)
+                return fail(c, "the file is incomplete: got %llu of %lld bytes",
+                            (unsigned long long)c->xfer.done, size);
+            return 0;
+        }
+        /* Not started: ask again. A NAK now would ask for checksums. */
+        if ((got == GOT_NOTHING || got == GOT_JUNK) && !started) continue;
+        if (got == GOT_BAD || got == GOT_JUNK || got == GOT_NOTHING) {
+            if (++bad > XM_RETRY) return fail(c, "too many damaged blocks");
+            if (put1(c, XM_NAK) != 0) return -1;
+            nak = true;
+            continue;
+        }
+        if (b.num == (unsigned char)(num - 1)) { /* sent again: our ACK got lost */
+            if (++bad > XM_RETRY) return fail(c, "the device repeats the same block");
+            if (put1(c, XM_ACK) != 0) return -1;
+            continue;
+        }
+        if (b.num != num) return fail(c, "a block is missing");
+        started = true;
+        bad     = 0;
+        num++;
+        if (size >= 0) {
+            uint64_t left = (uint64_t)size - c->xfer.done;
+            if (left && store(c, fp, b.data, left < b.size ? (size_t)left : b.size) != 0)
+                return -1;
+        } else {
+            if (last_n && store(c, fp, last, last_n) != 0) return -1;
+            memcpy(last, b.data, b.size);
+            last_n = b.size;
+        }
+        if (put1(c, XM_ACK) != 0) return -1;
+    }
 }
 
 int xmodem_receive(zt_ctx *c, const char *path) {
     if (!c || c->serial.fd < 0 || !path) return -1;
+    begin(c, path);
     FILE *fp = fopen(path, "wb");
-    if (!fp) {
-        set_flash(c, "xmodem: create %s: %s", path, strerror(errno));
-        return -1;
-    }
-
-    /* Send 'C' to request CRC mode */
-    for (int i = 0; i < 60; i++) {
-        unsigned char c_char = XM_C;
-        (void)write_all(c->serial.fd, &c_char, 1);
-        int hdr = read_byte(c->serial.fd, XM_TIMEOUT_MS);
-        if (hdr == XM_SOH) {
-            /* put back by reading the block */
-            /* Read remaining 2 header bytes + 128 data + 2 CRC = 132 bytes,
-             * for a total (including the SOH we already got) of 133. */
-            unsigned char blk[3 + XM_BLK + 2];
-            blk[0] = XM_SOH;
-            for (int j = 1; j < (int)sizeof blk; j++) {
-                int b = read_byte(c->serial.fd, XM_TIMEOUT_MS);
-                if (b < 0) {
-                    fclose(fp);
-                    return -1;
-                }
-                blk[j] = (unsigned char)b;
-            }
-            /* process first block + subsequent loop.
-             *
-             * Padding handling: XMODEM has no length field, so the last
-             * block is padded with 0x1A (XM_PAD / CP/M SUB). Naive
-             * receivers write the pad bytes verbatim, leaving a file
-             * that's always a multiple of 128 bytes long with trailing
-             * SUB garbage. We instead buffer one block ahead — writing
-             * block N only when block N+1 (or EOT) has been seen — and
-             * on EOT trim trailing 0x1A from the final block. This
-             * matches the de-facto convention of `rx`/lrzsz and other
-             * XMODEM receivers, at the cost of having to NAK a missing
-             * block one round-trip later (rare). */
-            int           blknum = 1;
-            size_t        total  = 0;
-            unsigned char pending[XM_BLK];
-            bool          have_pending = false;
-            while (1) {
-                int      bn_rcv  = blk[1];
-                int      bn_inv  = blk[2];
-                uint32_t crc_rcv = ((uint32_t)blk[3 + XM_BLK] << 8) | blk[3 + XM_BLK + 1];
-                uint32_t crc_cmp = crc16_xmodem(blk + 3, XM_BLK);
-                /* ZT-050: a bad block-number complement is a corrupt block just
-                 * like a CRC mismatch — NAK it and read the sender's
-                 * retransmission at the bottom of the loop. The old code
-                 * `continue`d here without reading a new block, so `blk` never
-                 * changed and the test stayed true: a single byte on the line
-                 * with an invalid complement (line noise or a hostile peer)
-                 * spun this modal loop forever, writing NAKs and hanging the UI
-                 * until SIGKILL. Merge it with the CRC path, which already fell
-                 * through to the retransmission read. */
-                if ((bn_rcv ^ bn_inv) != 0xFF || crc_rcv != crc_cmp) {
-                    unsigned char nak = XM_NAK;
-                    (void)write_all(c->serial.fd, &nak, 1);
-                } else if (bn_rcv == (blknum & 0xFF)) {
-                    if (have_pending) {
-                        if (xm_write_block(fp, pending, XM_BLK) != 0) {
-                            set_flash(c, "xmodem: write failed: %s", strerror(errno));
-                            fclose(fp);
-                            return -1;
-                        }
-                        total += XM_BLK;
-                    }
-                    memcpy(pending, blk + 3, XM_BLK);
-                    have_pending = true;
-                    blknum++;
-                    unsigned char ack = XM_ACK;
-                    (void)write_all(c->serial.fd, &ack, 1);
-                    set_flash(c, "xmodem: got %zu bytes", total);
-                } else {
-                    /* Duplicate or out-of-order block; ACK and discard
-                     * (sender retransmits identical content on NAK). */
-                    unsigned char ack = XM_ACK;
-                    (void)write_all(c->serial.fd, &ack, 1);
-                }
-                int h = read_byte(c->serial.fd, XM_TIMEOUT_MS * 5);
-                if (h == XM_EOT) {
-                    unsigned char ack = XM_ACK;
-                    (void)write_all(c->serial.fd, &ack, 1);
-                    /* Flush the final block, stripping trailing 0x1A pad. */
-                    if (have_pending) {
-                        size_t flush_n = XM_BLK;
-                        while (flush_n > 0 && pending[flush_n - 1] == XM_PAD)
-                            flush_n--;
-                        if (flush_n > 0 && xm_write_block(fp, pending, flush_n) != 0) {
-                            set_flash(c, "xmodem: write failed: %s", strerror(errno));
-                            fclose(fp);
-                            return -1;
-                        }
-                        total += flush_n;
-                    }
-                    if (fclose(fp) != 0) {
-                        set_flash(c, "xmodem: close failed: %s", strerror(errno));
-                        return -1;
-                    }
-                    log_notice(c, "xmodem: received %zu bytes to %s", total, path);
-                    return 0;
-                } else if (h == XM_SOH) {
-                    blk[0] = XM_SOH;
-                    for (int j = 1; j < (int)sizeof blk; j++) {
-                        int b = read_byte(c->serial.fd, XM_TIMEOUT_MS);
-                        if (b < 0) {
-                            fclose(fp);
-                            return -1;
-                        }
-                        blk[j] = (unsigned char)b;
-                    }
-                } else {
-                    fclose(fp);
-                    return -1;
-                }
-            }
-        }
-    }
-    fclose(fp);
-    return -1;
+    if (!fp) return fail(c, "%s: %s", path, strerror(errno));
+    int rc = receive_body(c, fp, -1, true);
+    if (fclose(fp) != 0 && rc == 0) rc = fail(c, "%s: %s", path, strerror(errno));
+    if (rc != 0) send_cancel(c);
+    return rc;
 }
 
-/* ------------------------------------------------------------------------- */
-/*  YMODEM: 1K blocks with a block-0 header carrying filename + size         */
-/* ------------------------------------------------------------------------- */
+/* Turn the name a device sent into one that is safe to create here: the last
+ * path component, without control characters, and never hidden. */
+static void safe_name(const unsigned char *in, size_t cap, char *out, size_t outcap) {
+    size_t start = 0, end = strnlen((const char *)in, cap), n = 0;
+    for (size_t i = 0; i < end; i++)
+        if (in[i] == '/' || in[i] == '\\') start = i + 1;
+    while (start < end && in[start] == '.')
+        start++;
+    for (size_t i = start; i < end && n + 1 < outcap; i++)
+        out[n++] = in[i] < 0x20 || in[i] == 0x7F ? '_' : (char)in[i];
+    out[n] = '\0';
+    if (n == 0) snprintf(out, outcap, "received.bin");
+}
 
-int ymodem_send(zt_ctx *c, const char *path) {
-    /* Single-file YMODEM-G-lite: block 0 carries "name\0size\0" followed
-     * by an XMODEM-CRC body using 1K (STX) blocks. Compatible with
-     * standard `rx`/`rb` from lrzsz. */
-    if (!c || c->serial.fd < 0 || !path) return -1;
-    struct stat st;
-    if (stat(path, &st) != 0) return -1;
-    FILE *fp = fopen(path, "rb");
-    if (!fp) return -1;
-
-    int h = -1;
-    for (int i = 0; i < 60; i++) {
-        h = read_byte(c->serial.fd, XM_TIMEOUT_MS);
-        if (h == XM_C) break;
+/* Receive one named file into @p dir. It is written as NAME.part, so a broken
+ * transfer never looks like a finished file, and it never replaces one. */
+static int receive_file(zt_ctx *c, const char *dir, const unsigned char *head, size_t n) {
+    char        name[128], part[PATH_MAX], final[PATH_MAX];
+    size_t      len  = strnlen((const char *)head, n);
+    long long   size = -1;
+    const char *tail = (const char *)head + len + 1;
+    safe_name(head, n, name, sizeof name);
+    if (len + 1 < n && tail[0] >= '0' && tail[0] <= '9') {
+        char num[24];
+        snprintf(num, sizeof num, "%.*s", (int)(n - len - 1 < 20 ? n - len - 1 : 20), tail);
+        size = strtoll(num, NULL, 10);
     }
-    if (h != XM_C) {
-        fclose(fp);
-        return -1;
-    }
+    snprintf(c->xfer.name, sizeof c->xfer.name, "%s", name);
+    c->xfer.done  = 0;
+    c->xfer.total = size > 0 ? (uint64_t)size : 0;
 
-    /* block 0 */
-    unsigned char b0[3 + 128 + 2];
-    memset(b0 + 3, 0, 128);
-    b0[0]            = XM_SOH;
-    b0[1]            = 0;
-    b0[2]            = 0xFF;
-    const char *base = strrchr(path, '/');
-    base             = base ? base + 1 : path;
-    int hw = snprintf((char *)(b0 + 3), 128, "%s%c%lld", base, 0, (long long)st.st_size);
-    (void)hw;
-    uint32_t crc0   = crc16_xmodem(b0 + 3, 128);
-    b0[3 + 128]     = (unsigned char)((crc0 >> 8) & 0xFF);
-    b0[3 + 128 + 1] = (unsigned char)(crc0 & 0xFF);
-    drain_input(c->serial.fd);
-    if (send_block(c->serial.fd, b0, sizeof b0) != 0) {
-        fclose(fp);
-        return -1;
+    const char *d = dir && *dir ? dir : ".";
+    if (snprintf(part, sizeof part, "%s/%s.part", d, name) >= (int)sizeof part)
+        return fail(c, "the path is too long");
+    int   fd = open(part, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
+    FILE *fp = fd >= 0 ? fdopen(fd, "wb") : NULL;
+    if (!fp) {
+        if (fd >= 0) close(fd);
+        return fail(c, "%s: %s", part, strerror(errno));
     }
-    (void)read_byte(c->serial.fd, XM_TIMEOUT_MS); /* second 'C' */
-
-    /* body: 1K STX blocks */
-    unsigned char block[3 + 1024 + 2];
-    int           blknum = 1;
-    size_t        total  = 0;
-    while (1) {
-        memset(block + 3, XM_PAD, 1024);
-        size_t r = fread(block + 3, 1, 1024, fp);
-        if (r == 0) break;
-        block[0]            = XM_STX;
-        block[1]            = (unsigned char)(blknum & 0xFF);
-        block[2]            = (unsigned char)(~(blknum & 0xFF) & 0xFF);
-        uint32_t crc        = crc16_xmodem(block + 3, 1024);
-        block[3 + 1024]     = (unsigned char)((crc >> 8) & 0xFF);
-        block[3 + 1024 + 1] = (unsigned char)(crc & 0xFF);
-        if (send_block(c->serial.fd, block, sizeof block) != 0) {
-            fclose(fp);
-            return -1;
+    int rc = put1(c, XM_ACK);
+    if (rc == 0) rc = receive_body(c, fp, size, false);
+    if (fclose(fp) != 0 && rc == 0) rc = fail(c, "%s: %s", part, strerror(errno));
+    if (rc != 0) return rc;
+    for (int i = 0; i < 1000; i++) {
+        if (i == 0)
+            snprintf(final, sizeof final, "%s/%s", d, name);
+        else
+            snprintf(final, sizeof final, "%s/%s.%d", d, name, i);
+        if (zt_rename_noreplace(part, final) == 0) {
+            const char *base = strrchr(final, '/');
+            snprintf(c->xfer.name, sizeof c->xfer.name, "%s", base + 1);
+            return 0;
         }
-        total += r;
-        blknum++;
-        set_flash(c, "ymodem: %zu/%lld bytes", total, (long long)st.st_size);
+        if (errno != EEXIST) break;
     }
-    fclose(fp);
-    if (send_eot(c->serial.fd) != 0) return -1;
-    /* The receiver asks for the next file with another 'C'. */
-    (void)read_byte(c->serial.fd, XM_TIMEOUT_MS);
-    /* Send final null block 0 to signal end-of-batch */
-    unsigned char nullb[3 + 128 + 2] = {XM_SOH, 0, 0xFF};
-    memset(nullb + 3, 0, 128);
-    uint32_t crcn      = crc16_xmodem(nullb + 3, 128);
-    nullb[3 + 128]     = (unsigned char)((crcn >> 8) & 0xFF);
-    nullb[3 + 128 + 1] = (unsigned char)(crcn & 0xFF);
-    (void)send_block(c->serial.fd, nullb, sizeof nullb);
-    log_notice(c, "ymodem: OK — %s (%zu bytes)", base, total);
-    return 0;
+    return fail(c, "%s: %s", final, strerror(errno));
 }
 
 int ymodem_receive(zt_ctx *c, const char *dir) {
-    /* Stub: delegate to rz if available — the reference implementation is
-     * lrzsz, and reimplementing the full batch handshake with filename
-     * negotiation adds 300 LOC for vanishingly small benefit vs shelling out. */
-    return zmodem_receive(c, dir);
+    if (!c || c->serial.fd < 0) return -1;
+    begin(c, "");
+    c->xfer.files = 0;
+    block b;
+    int   rc = -1;
+    for (int asked = 0, bad = 0;;) {
+        if (asked++ >= (c->xfer.files ? 10 : XM_HANDSHAKE)) {
+            /* A sender that leaves without closing the batch still sent its files. */
+            rc = c->xfer.files ? 0 : fail(c, "the device did not send a file");
+            break;
+        }
+        if (put1(c, XM_C) != 0) break;
+        int got = read_block(c, &b, true, XM_TIMEOUT_MS);
+        if (got == GOT_END) {
+            if (c->xfer.files && !c->xfer.cancel) {
+                c->xfer.err[0] = '\0';
+                rc             = 0;
+            }
+            break;
+        }
+        if (got == GOT_EOT) { /* our ACK of the last EOT got lost */
+            if (put1(c, XM_ACK) != 0) break;
+            continue;
+        }
+        if (got == GOT_BAD && ++bad > XM_RETRY) {
+            fail(c, "too many damaged blocks");
+            break;
+        }
+        if (got != GOT_BLOCK) continue;
+        if (b.num != 0) {
+            fail(c, "this is not YMODEM (try XMODEM)");
+            break;
+        }
+        if (b.data[0] == 0) { /* end of batch */
+            (void)put1(c, XM_ACK);
+            rc = 0;
+            break;
+        }
+        if (receive_file(c, dir, b.data, b.size) != 0) break;
+        c->xfer.files++;
+        asked = bad = 0;
+    }
+    if (rc != 0) send_cancel(c);
+    return rc;
 }
 
-/* ------------------------------------------------------------------------- */
-/*  ZMODEM: shell out to lrzsz (`sz` for send, `rz` for receive).            */
-/*  Relay bytes between the tty and the child.                                */
-/* ------------------------------------------------------------------------- */
+/* ------------------------------ ZMODEM ------------------------------------ */
 
-#include <sys/wait.h>
-
-static int zmodem_spawn_relay(zt_ctx *c, const char *cmd_name, const char *arg, bool sending) {
-    if (!c || c->serial.fd < 0) return -1;
-    int to_child[2], from_child[2];
-    /* O_CLOEXEC so a concurrent fork+exec elsewhere can't inherit our
-     * relay pipes. dup2() in the child clears CLOEXEC on the new fd,
-     * so STDIN/STDOUT keep behaving normally. */
-    if (pipe2(to_child, O_CLOEXEC) != 0) return -1;
-    if (pipe2(from_child, O_CLOEXEC) != 0) {
-        close(to_child[0]);
-        close(to_child[1]);
-        return -1;
+/* Run lrzsz's sz or rz and relay bytes between it and the port. */
+static int zmodem_relay(zt_ctx *c, const char *dir, char *const argv[], const char *alt) {
+    int to[2], from[2];
+    if (pipe2(to, O_CLOEXEC) != 0) return fail(c, "pipe: %s", strerror(errno));
+    if (pipe2(from, O_CLOEXEC) != 0) {
+        close(to[0]);
+        close(to[1]);
+        return fail(c, "pipe: %s", strerror(errno));
     }
     pid_t pid = fork();
     if (pid < 0) {
-        close(to_child[0]);
-        close(to_child[1]);
-        close(from_child[0]);
-        close(from_child[1]);
-        return -1;
+        close(to[0]);
+        close(to[1]);
+        close(from[0]);
+        close(from[1]);
+        return fail(c, "fork: %s", strerror(errno));
     }
     if (pid == 0) {
-        dup2(to_child[0], STDIN_FILENO);
-        dup2(from_child[1], STDOUT_FILENO);
-        close(to_child[0]);
-        close(to_child[1]);
-        close(from_child[0]);
-        close(from_child[1]);
+        /* chdir here, not in zyterm: the working directory is shared by the
+         * whole process, and by the host when embedded. */
+        if (dir && *dir && chdir(dir) != 0) _exit(126);
+        dup2(to[0], STDIN_FILENO);
+        dup2(from[1], STDOUT_FILENO);
+        int nul = open("/dev/null", O_WRONLY | O_CLOEXEC);
+        if (nul >= 0) dup2(nul, STDERR_FILENO); /* its progress would land on our screen */
         zt_child_reset_signals();
-        if (sending)
-            execlp(cmd_name, cmd_name, arg, (char *)NULL);
-        else
-            execlp(cmd_name, cmd_name, (char *)NULL);
+        execvp(argv[0], argv);
+        execvp(alt, argv); /* Arch and Homebrew call them lsz and lrz */
         _exit(127);
     }
-    close(to_child[0]);
-    close(from_child[1]);
+    close(to[0]);
+    close(from[1]);
+    fcntl(to[1], F_SETFL, O_NONBLOCK);
 
-    struct pollfd p[2];
-    p[0].fd     = from_child[0];
-    p[0].events = POLLIN;
-    p[1].fd     = c->serial.fd;
-    p[1].events = POLLIN;
-    unsigned char buf[4096];
-    int           status = 0;
-    bool          done   = false;
-    while (!done) {
-        int r = poll(p, 2, 5000);
+    /* `in` holds a whole xfer.buf: bytes left there would wait for the next poll. */
+    unsigned char buf[4096], in[sizeof c->xfer.buf];
+    size_t        in_n = 0, in_off = 0;
+    int           idle      = 0;
+    bool          cancelled = false;
+    for (;;) {
+        /* Take more from the device only once the child took the last piece. */
+        struct pollfd p[3] = {
+            {.fd = from[0], .events = POLLIN},
+            {.fd = in_off < in_n ? -1 : c->serial.fd, .events = POLLIN},
+            {.fd = in_off < in_n ? to[1] : -1, .events = POLLOUT},
+        };
+        int r = io_wait(c, p, 3, 1000);
         if (r < 0) {
-            if (errno == EINTR) continue;
+            fail(c, "cancelled");
+            cancelled = true;
             break;
         }
         if (r == 0) {
-            if (waitpid(pid, &status, WNOHANG) == pid) break;
-            continue;
+            if (++idle < 60) continue;
+            fail(c, "nothing happened for a minute");
+            cancelled = true;
+            break;
         }
-        /* Either side closing/erroring out is a fatal end of the relay
-         * — previously a serial-side EOF / POLLHUP went unobserved and
-         * spun the loop forever until the child eventually exited on
-         * its own (or hung forever on a wedged device). */
-        if (p[0].revents & POLLIN) {
-            ssize_t n = read(from_child[0], buf, sizeof buf);
-            if (n > 0)
-                (void)write_all(c->serial.fd, buf, (size_t)n);
-            else if (n == 0)
-                done = true;
-            else if (errno != EINTR && errno != EAGAIN)
-                done = true;
+        idle = 0;
+        if (p[0].revents) {
+            ssize_t n = read(from[0], buf, sizeof buf);
+            if (n == 0 || (n < 0 && errno != EINTR && errno != EAGAIN)) break; /* it is done */
+            if (n > 0) {
+                if (put(c, buf, (size_t)n) != 0) {
+                    cancelled = true;
+                    break;
+                }
+                if (c->xfer.sending) c->xfer.done += (uint64_t)n;
+            }
         }
-        /* HUP with data still queued: keep reading until EOF. */
-        else if (p[0].revents & (POLLHUP | POLLERR | POLLNVAL))
-            done = true;
-        if (p[1].revents & POLLIN) {
-            ssize_t n = read(c->serial.fd, buf, sizeof buf);
-            if (n > 0)
-                (void)write_all(to_child[1], buf, (size_t)n);
-            else if (n < 0 && errno != EINTR && errno != EAGAIN)
-                done = true;
-            else if (n == 0 && c->serial.is_socket) /* a VMIN=0 tty reads 0 when idle */
-                done = true;
+        if (p[1].revents) {
+            int b = get(c, 0); /* one read, then whatever is buffered */
+            if (b == IO_END) {
+                cancelled = true;
+                break;
+            }
+            in_n = in_off = 0;
+            while (b >= 0) {
+                in[in_n++] = (unsigned char)b;
+                b          = in_n < sizeof in && c->xfer.pos < c->xfer.len ? get(c, 0) : -1;
+            }
+            if (!c->xfer.sending) c->xfer.done += in_n;
         }
-        if (p[1].revents & (POLLHUP | POLLERR | POLLNVAL)) done = true;
+        if (in_off < in_n) {
+            ssize_t w = write(to[1], in + in_off, in_n - in_off);
+            if (w > 0)
+                in_off += (size_t)w;
+            else if (w < 0 && errno != EAGAIN && errno != EINTR)
+                in_off = in_n; /* the child closed it; its exit follows */
+        }
     }
-    close(to_child[1]);
-    close(from_child[0]);
-    /* Bounded wait for the child to exit on its own, then SIGTERM, then
-     * SIGKILL — a wedged rz/sz must not hang zyterm forever (the old
-     * code did an unbounded waitpid here). */
-    for (int i = 0; i < 30; i++) { /* ~3 s total */
-        pid_t w = waitpid(pid, &status, WNOHANG);
-        if (w == pid) goto reaped;
-        usleep(100000);
+    close(to[1]);
+    close(from[0]);
+    if (cancelled) {
+        send_cancel(c);
+        kill(pid, SIGTERM);
     }
-    kill(pid, SIGTERM);
-    for (int i = 0; i < 10; i++) { /* ~1 s */
-        pid_t w = waitpid(pid, &status, WNOHANG);
-        if (w == pid) goto reaped;
-        usleep(100000);
+    /* A wedged child must not hang zyterm: 3 s to leave, then SIGKILL. */
+    int   status = 0;
+    pid_t w      = 0;
+    for (int i = 0; i < 60 && (w = waitpid(pid, &status, WNOHANG)) == 0; i++)
+        usleep(50000);
+    if (w == 0) {
+        kill(pid, SIGKILL);
+        (void)waitpid(pid, &status, 0);
     }
-    kill(pid, SIGKILL);
-    waitpid(pid, &status, 0);
-reaped:
-    (void)arg;
-    return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : -1;
+    if (cancelled) return -1;
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 127)
+        return fail(c, "ZMODEM needs the lrzsz package, which is not installed");
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 126) return fail(c, "can't open %s", dir);
+    if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) return fail(c, "the transfer failed");
+    return 0;
 }
 
 int zmodem_send(zt_ctx *c, const char *path) {
-    log_notice(c, "zmodem: starting sz %s", path);
-    int rc = zmodem_spawn_relay(c, "sz", path, true);
-    log_notice(c, "zmodem: sz exit=%d", rc);
-    return rc;
+    if (!c || c->serial.fd < 0 || !path) return -1;
+    begin(c, path);
+    FILE *fp = open_source(c, path); /* a clear error beats sz's exit code */
+    if (!fp) return -1;
+    fclose(fp);
+    char full[PATH_MAX];
+    if (path[0] == '-')
+        snprintf(full, sizeof full, "./%s", path);
+    else
+        snprintf(full, sizeof full, "%s", path);
+    char *argv[] = {"sz", "-b", "-q", full, NULL};
+    return zmodem_relay(c, NULL, argv, "lsz");
 }
 
 int zmodem_receive(zt_ctx *c, const char *dir) {
-    /* chdir() mutates the WHOLE process cwd. Save and restore around
-     * the relay so subsequent file paths in zyterm stay relative to
-     * the original cwd. */
-    char saved_cwd[PATH_MAX_LEN];
-    saved_cwd[0] = '\0';
-    bool restore = false;
-    if (dir && *dir) {
-        if (!getcwd(saved_cwd, sizeof saved_cwd)) saved_cwd[0] = '\0';
-        if (chdir(dir) != 0) {
-            set_flash(c, "zmodem: chdir %s failed", dir);
-            return -1;
-        }
-        restore = (saved_cwd[0] != '\0');
-    }
-    log_notice(c, "zmodem: starting rz");
-    int rc = zmodem_spawn_relay(c, "rz", NULL, false);
-    log_notice(c, "zmodem: rz exit=%d", rc);
-    if (restore) {
-        if (chdir(saved_cwd) != 0) {
-            /* Best-effort: log but don't fail the transfer that already succeeded. */
-            log_notice(c, "zmodem: warning — failed to restore cwd to %s", saved_cwd);
-        }
-    }
-    return rc;
+    if (!c || c->serial.fd < 0) return -1;
+    begin(c, "");
+    /* Restricted: no absolute paths and no "..". Rename instead of replacing. */
+    char *argv[] = {"rz", "-b", "-q", "-R", "-E", NULL};
+    return zmodem_relay(c, dir, argv, "lrz");
 }

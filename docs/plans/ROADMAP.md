@@ -61,7 +61,7 @@ A first-class file sender: stream a file to the device with configurable pacing 
 byte-by-byte with an inter-byte delay (`trickle_send`, `src/loop/send.c:79`, using
 `ZT_FLUSH_DELAY_US`); `--send-file` generalizes that to line/chunk granularity with a progress
 indicator, for hardware that can't keep up with line-rate paste. Distinct from the binary
-transfer protocols (XMODEM/YMODEM/ZMODEM) which already work for framed transfers.
+transfer protocols behind `--send`.
 
 ### Interactive replay controls (pause / step / seek)
 - **Impact: medium · Effort: medium**

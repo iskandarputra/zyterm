@@ -95,6 +95,8 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         case 'B': /* tcsendbreak */
         case 'w':
         case 'W': /* DTR/RTS */
+        case 'u':
+        case 'U': /* file transfer */
             set_flash(c, "no device \xe2\x80\x94 Ctrl+A r to retry, Ctrl+A x to quit");
             c->tui.popup_active = false;
             return;
@@ -179,6 +181,8 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         draw_input(c); /* the prompt still says "command" */
         draw_lines_dialog(c);
         return;
+    case 'u': xfer_prompt(c, true); return;
+    case 'U': xfer_prompt(c, false); return;
     case 'a': {
         unsigned char x = 0x01;
         direct_send(c, &x, 1);
@@ -949,15 +953,8 @@ static void rename_run(zt_ctx *c) {
     if (c->tui.rename_len > 0 && c->log.path) {
         const char *to = c->tui.rename_buf;
         /* Never replace an existing file: this is a one-key action on a name the
-         * user just typed. Filesystems without RENAME_NOREPLACE get a check. */
-        int rc = renameat2(AT_FDCWD, c->log.path, AT_FDCWD, to, RENAME_NOREPLACE);
-        if (rc != 0 && (errno == EINVAL || errno == ENOSYS)) {
-            if (access(to, F_OK) == 0) {
-                errno = EEXIST;
-            } else
-                rc = rename(c->log.path, to);
-        }
-        if (rc == 0) {
+         * user just typed. */
+        if (zt_rename_noreplace(c->log.path, to) == 0) {
             /* After the rename: path may point at path_buf itself. */
             snprintf(c->log.path_buf, sizeof c->log.path_buf, "%s", to);
             c->log.path = c->log.path_buf;
@@ -1047,6 +1044,11 @@ static void handle_key(zt_ctx *c, const unsigned char *buf, size_t n) {
             bookmark_list_draw(c);
         else if (n == 1)
             bookmark_key(c, k);
+        return;
+    }
+
+    if (c->xfer.ask) {
+        xfer_key(c, buf, n);
         return;
     }
 

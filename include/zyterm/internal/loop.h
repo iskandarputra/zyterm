@@ -33,6 +33,19 @@ void flush_unsent(zt_ctx *c);
  * lower layers reach TX/RX through the ctx, not by naming these symbols. */
 void loop_wire_sinks(zt_ctx *c);
 
+/* ── loop/xfer.c ───────────────────────────────────────────────────────── */
+typedef enum { ZT_XFER_YMODEM = 0, ZT_XFER_XMODEM, ZT_XFER_ZMODEM } zt_xfer_proto;
+const char *xfer_proto_name(zt_xfer_proto p);
+/** Run one transfer to its end. @p path is the file to send, the file to create
+ *  (XMODEM receive) or the directory to receive into. Returns 0, or -1 with the
+ *  reason in xfer.err. Serves the UI and every service while it runs. */
+int xfer_run(zt_ctx *c, zt_xfer_proto proto, bool send, const char *path);
+/** --send / --receive without the interface: exit status 0 or 1. */
+int run_transfer(zt_ctx *c, zt_xfer_proto proto, bool send, const char *path);
+/* The Ctrl+A u / U prompts. */
+void xfer_prompt(zt_ctx *c, bool send);
+void xfer_key(zt_ctx *c, const unsigned char *buf, size_t n);
+
 /* ── loop/rx_thread.c ──────────────────────────────────────────────────── */
 int    rx_thread_start(zt_ctx *c);
 void   rx_thread_stop(zt_ctx *c);
@@ -56,6 +69,8 @@ int run_dump(zt_ctx *c, int seconds);
 int run_replay(zt_ctx *c);
 /* Deliver up to about @p max ring bytes (--threaded) through the RX pipeline. */
 void rx_ring_ingest(zt_ctx *c, size_t max);
+/* Deliver raw bytes that were read from the port outside the main loop. */
+void rx_deliver(zt_ctx *c, const unsigned char *buf, size_t n);
 /* Drop all per-stream decoder state (framer, escapes, UTF-8, telnet, EOL):
  * after a reconnect the first bytes are unrelated to the last ones. */
 void rx_reset_decoders(zt_ctx *c);

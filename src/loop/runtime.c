@@ -88,6 +88,10 @@ static void rx_ingest(zt_ctx *c, const unsigned char *buf, size_t n) {
     }
 }
 
+void rx_deliver(zt_ctx *c, const unsigned char *buf, size_t n) {
+    rx_ingest(c, buf, n);
+}
+
 void rx_ring_ingest(zt_ctx *c, size_t max) {
     unsigned char buf[RX_SLICE * 4];
     for (size_t done = 0; done < max;) {

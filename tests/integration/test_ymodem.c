@@ -8,8 +8,8 @@
  * c->serial.fd, so we drive it against a socketpair whose far end a forked child
  * plays as a scripted YMODEM receiver: it validates the block-0 name/size, every
  * 1K block's number/complement/CRC, the EOT + null-block end-of-batch, and the
- * reassembled payload. (ymodem_receive delegates to ZMODEM/lrzsz `rz` and is not
- * unit-testable without that binary, so it is out of scope here.)
+ * reassembled payload. The receiver is driven by a scripted sender the same way:
+ * batches, hostile file names, damaged blocks, short files and cancelling.
  *
  * @author  Iskandar Putra
  * @license MIT
@@ -24,6 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -47,6 +48,7 @@ static int g_pass, g_fail;
 #define STX           0x02
 #define EOT           0x04
 #define ACK           0x06
+#define NAK           0x15
 
 static int rb(int fd, int ms) {
     struct pollfd p = {.fd = fd, .events = POLLIN};
@@ -100,6 +102,7 @@ static int peer_ymodem_receiver(int fd, const char *name, const unsigned char *e
         if (first == EOT) {
             a = ACK;
             if (write(fd, &a, 1) != 1) return 20;
+            if (write(fd, &c, 1) != 1) return 20; /* 'C': the next file, please */
             break;
         }
         if (first != STX) return 21;
@@ -128,9 +131,151 @@ static int peer_ymodem_receiver(int fd, const char *name, const unsigned char *e
     return memcmp(got, expected, len) == 0 ? 0 : 41;
 }
 
+/* ---- scripted YMODEM sender, for ymodem_receive ---- */
+
+static void put_block(int fd, int num, const void *data, size_t n, size_t size, int damage) {
+    unsigned char b[3 + 1024 + 2] = {0};
+    b[0]                          = size == 1024 ? STX : SOH;
+    b[1]                          = (unsigned char)num;
+    b[2]                          = (unsigned char)~num;
+    memcpy(b + 3, data, n);
+    unsigned v  = crc16_xmodem(b + 3, size);
+    b[3 + size] = (unsigned char)(v >> 8);
+    b[4 + size] = (unsigned char)v;
+    if (damage) b[40] ^= 0x10;
+    (void)!write(fd, b, 5 + size);
+}
+
+static int until(int fd, int want) {
+    for (int i = 0, b; i < 200 && (b = rb(fd, 3000)) >= 0; i++)
+        if (b == want) return 0;
+    return -1;
+}
+
+/* Send @p body under the raw block-0 content @p head. */
+static int peer_file(int fd, const char *head, size_t hn, const unsigned char *body, size_t n,
+                     int damage) {
+    unsigned char eot = EOT;
+    if (until(fd, 'C')) return 1;
+    put_block(fd, 0, head, hn, 128, 0);
+    if (until(fd, ACK) || until(fd, 'C')) return 2;
+    int num = 1;
+    for (size_t off = 0; off < n; off += 1024, num++) {
+        size_t k = n - off < 1024 ? n - off : 1024;
+        if (damage && num == 2) {
+            put_block(fd, num, body + off, k, 1024, 1);
+            if (until(fd, NAK)) return 3;
+        }
+        put_block(fd, num, body + off, k, 1024, 0);
+        if (until(fd, ACK)) return 4;
+        if (damage && num == 1) { /* as if the ACK got lost */
+            put_block(fd, num, body + off, k, 1024, 0);
+            if (until(fd, ACK)) return 5;
+        }
+    }
+    (void)!write(fd, &eot, 1);
+    return until(fd, ACK) ? 6 : 0;
+}
+
+static int same_file(const char *dir, const char *name, const unsigned char *want, size_t n) {
+    char          path[256];
+    unsigned char got[4096];
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return 0;
+    ssize_t r = read(fd, got, sizeof got);
+    close(fd);
+    unlink(path);
+    return r == (ssize_t)n && memcmp(got, want, n) == 0;
+}
+
+static int cancel_wait(zt_ctx *c, struct pollfd *p, size_t n, int ms) {
+    (void)c, (void)p, (void)n, (void)ms;
+    return -1;
+}
+
+static void test_receive(const unsigned char *data, size_t len) {
+    static const struct {
+        const char *head, *saved;
+    } names[] = {
+        {"plain.bin", "plain.bin"},     {"../../up.bin", "up.bin"},
+        {"/etc/passwd", "passwd"},      {"..", "received.bin"},
+        {".profile", "profile"},        {"C:\\dir\\win.bin", "win.bin"},
+        {"x\033]0;t\007y", "x_]0;t_y"}, {"plain.bin", "plain.bin.1"},
+    };
+    enum { N = sizeof names / sizeof names[0] };
+    char dir[] = "/tmp/zyterm_ymr_XXXXXX";
+    int  sp[2], st = 0;
+    ASSERT(mkdtemp(dir) != NULL, "scratch directory");
+
+    SECTION("ymodem_receive: a batch with hostile names, damage and a lost ACK");
+    socketpair(AF_UNIX, SOCK_STREAM, 0, sp);
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(sp[0]);
+        for (int i = 0; i < N; i++) {
+            char h[128];
+            int  n = snprintf(h, sizeof h, "%s%c%zu", names[i].head, 0, len);
+            int  r = peer_file(sp[1], h, (size_t)n, data, len, i == 0);
+            if (r) _exit(r + i * 10);
+        }
+        if (until(sp[1], 'C')) _exit(200);
+        put_block(sp[1], 0, "", 0, 128, 0);
+        _exit(until(sp[1], ACK) ? 201 : 0);
+    }
+    close(sp[1]);
+    zt_ctx c;
+    memset(&c, 0, sizeof c);
+    c.serial.fd        = sp[0];
+    c.serial.is_socket = true;
+    c.log.fd           = -1;
+    alarm(20);
+    int rc = ymodem_receive(&c, dir);
+    alarm(0);
+    close(sp[0]);
+    waitpid(pid, &st, 0);
+    ASSERT(rc == 0 && c.xfer.files == N, "the whole batch arrives");
+    ASSERT(WIFEXITED(st) && WEXITSTATUS(st) == 0, "the sender got every answer it needed");
+    for (int i = 0; i < N; i++)
+        ASSERT(same_file(dir, names[i].saved, data, len), names[i].saved);
+    ASSERT(rmdir(dir) == 0, "nothing else was created");
+
+    SECTION("ymodem_receive: a short file is an error");
+    mkdir(dir, 0700);
+    socketpair(AF_UNIX, SOCK_STREAM, 0, sp);
+    pid = fork();
+    if (pid == 0) {
+        close(sp[0]);
+        _exit(peer_file(sp[1], "f\00099999", 7, data, len, 0));
+    }
+    close(sp[1]);
+    c.serial.fd = sp[0];
+    alarm(20);
+    rc = ymodem_receive(&c, dir);
+    alarm(0);
+    close(sp[0]);
+    waitpid(pid, &st, 0);
+    ASSERT(rc == -1 && strstr(c.xfer.err, "incomplete"), "it says the file is incomplete");
+    ASSERT(!same_file(dir, "f", data, len), "and no file has the final name");
+    char part[64];
+    snprintf(part, sizeof part, "%s/f.part", dir);
+    ASSERT(unlink(part) == 0, "what arrived stays in f.part");
+
+    SECTION("cancelling tells the device");
+    socketpair(AF_UNIX, SOCK_STREAM, 0, sp);
+    c.serial.fd    = sp[0];
+    c.core.io_wait = cancel_wait;
+    rc             = ymodem_receive(&c, dir);
+    ASSERT(rc == -1 && !strcmp(c.xfer.err, "cancelled"), "the reason is kept");
+    ASSERT(until(sp[1], 0x18) == 0 && rb(sp[1], 100) == 0x18, "two CANs are sent");
+    close(sp[0]);
+    close(sp[1]);
+    rmdir(dir);
+}
+
 static void on_alarm(int sig) {
     (void)sig;
-    static const char m[] = "  FAIL  ymodem_send HUNG\n";
+    static const char m[] = "  FAIL  a transfer HUNG\n";
     ssize_t           w   = write(2, m, sizeof m - 1);
     (void)w;
     _exit(1);
@@ -183,6 +328,8 @@ int main(void) {
         close(sp[0]);
         unlink(tmpl);
     }
+
+    test_receive(payload, LEN);
 
     fprintf(stderr, "\n========================================\n");
     fprintf(stderr, "%d passed, %d failed\n", g_pass, g_fail);

@@ -37,6 +37,8 @@ called out explicitly.
 | `c` `C` | **Clear the screen** | Resets the line/hex state and re-lays-out (`input.c:112`). **`c` clears — it is not a color toggle.** |
 | `b` `B` | Send a serial BREAK | `tcsendbreak` (`input.c:118`). Refused while disconnected. |
 | `w` `W` | DTR and RTS | Opens a dialog with the live line states. `d` / `r` switch DTR / RTS, `D` / `R` pulse them for 100 ms, `Esc` closes. A switched line stays that way after a reconnect. RTS has no key while RTS/CTS flow control or `--rs485` controls it. |
+| `u` | Send a file | Asks for the path (`Tab` completes), then the protocol: `y` YMODEM, `x` XMODEM, `z` ZMODEM. `Esc` cancels at any point, also during the transfer. Other keys are ignored while it runs. |
+| `U` | Receive a file | The same. The path is a directory (`Enter` alone = the current one), or for XMODEM the new file's name. |
 | `a` | **Send literal `0x01` to the device** | `direct_send(0x01)` (`input.c:125`). This is how you transmit a Ctrl+A byte. **`a` is not autobaud.** |
 | `A` | Run autobaud probe | Closes the fd, probes, reopens (`input.c:130`). Needs a device. |
 | `s` `S` | Print stats line | RX/TX/lines/uptime/avg (`input.c:142`). |
@@ -67,7 +69,7 @@ called out explicitly.
 ### While disconnected
 
 During a disconnect/reconnect dialog, command mode still works but keys that
-need a serial fd are refused with a flash message: `a`, `A`, `b`, `B`, `w`
+need a serial fd are refused with a flash message: `a`, `A`, `b`, `B`, `w`, `u`, `U`
 (`input.c:50-58`). `r`/`R` nudges the wait loop; everything else (scroll,
 search, copy, settings, log toggle, help) stays available so you can review and
 copy what was on screen before the unplug.
@@ -185,7 +187,7 @@ sequences (`input.c:723`).
 
 ---
 
-## Scrollback and the pager
+## Scrollback
 
 Scrollback intercepts page keys regardless of input state (`input.c:547`).
 
@@ -197,7 +199,7 @@ Scrollback intercepts page keys regardless of input state (`input.c:547`).
 | `Up` / `Down` (while scrolled) | Scroll one line | `input.c:710` |
 | Any other key (while scrolled) | Leave scroll mode | `input.c:720` |
 
-### Search and the `n`/`N` pager
+### Search
 
 `Ctrl+A /` opens the search bar; type a query and press `Enter` to jump to the
 first match. Case is ignored unless the query contains a capital letter. Afterwards:

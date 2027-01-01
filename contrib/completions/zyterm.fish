@@ -3,6 +3,11 @@
 
 complete -c zyterm -f
 
+# File transfer
+complete -c zyterm -l send -d 'send a file, then exit' -r -F
+complete -c zyterm -l receive -d 'receive into a directory, then exit' -r -F
+complete -c zyterm -l protocol -d 'transfer protocol' -x -a 'ymodem xmodem zmodem'
+
 # Connection
 complete -c zyterm -s b -l baud -d 'baud rate' -x -a '9600 19200 38400 57600 115200 230400 460800 921600 1500000 3000000'
 complete -c zyterm -l data -d 'data bits' -x -a '5 6 7 8'

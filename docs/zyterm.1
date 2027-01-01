@@ -55,6 +55,18 @@ both when a port is opened, so a board may see a short pulse first. RTS cannot b
 set while \fB\-\-flow r\fR or \fB\-\-rs485\fR controls it. \fBCtrl+A w\fR changes
 both while running.
 .TP
+.BR \-\-send " " \fIfile\fR ", " \-\-receive " " \fIpath\fR
+Transfer files, then exit with status 0 or 1. \fIpath\fR is a directory, or the
+new file's name with XMODEM. Existing files are never replaced. While running
+interactively, use \fBCtrl+A u\fR and \fBCtrl+A U\fR.
+.TP
+.BR \-\-protocol " " { ymodem | xmodem | zmodem }
+Protocol for \fB\-\-send\fR and \fB\-\-receive\fR (default ymodem). ZMODEM needs
+.BR sz (1)
+and
+.BR rz (1)
+from the lrzsz package.
+.TP
 .BR \-\-rs485 [=\fIopts\fR]
 Turn on the kernel's RS-485 mode. \fIopts\fR is a comma-separated list of
 \fBrts\-on\-send\fR (default), \fBrts\-after\-send\fR, \fBrx\-during\-tx\fR,

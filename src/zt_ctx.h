@@ -19,6 +19,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include <poll.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -331,9 +332,6 @@ typedef struct zt_ctx {
         bool     lines_mode;  /**< DTR/RTS dialog (Ctrl+A w) is on-screen.     */
         unsigned lines_drawn; /**< Line states that dialog last showed.        */
 
-        /* Tier 4 — pager */
-        bool pager_mode; /**< less-style navigation over scrollback.   */
-
         /* scrollback search */
         bool   search_mode;
         char   search_buf[ZT_SEARCH_CAP];
@@ -544,6 +542,22 @@ typedef struct zt_ctx {
     } ext;
 
     struct {
+        /* File transfer (proto/xmodem.c fills it in, the loop shows it) */
+        bool          active;
+        bool          sending;
+        bool          cancel;      /**< The operator pressed Esc.             */
+        char          name[128];   /**< File being transferred.               */
+        char          err[200];    /**< Why the last transfer failed, or "".  */
+        uint64_t      done, total; /**< Bytes; total 0 = not known.           */
+        int           files;       /**< Finished files of a YMODEM batch.     */
+        unsigned char buf[2048];   /**< Read from the port, not used yet.     */
+        size_t        pos, len;
+        /* The prompt that starts one (Ctrl+A u / U): 1 path, 2 protocol. */
+        int  ask;
+        char path[PATH_MAX_LEN];
+    } xfer;
+
+    struct {
         /* Global stats, times and control */
         uint64_t        rx_bytes, tx_bytes, rx_lines;
         struct timespec t_start, t_last_hud, t_last_paint;
@@ -573,6 +587,9 @@ typedef struct zt_ctx {
         /* End-of-frame: flush the assembling line so each decoded frame is its
          * own scrollback entry (wired to render_end_line). */
         void (*rx_frame_end)(struct zt_ctx *c);
+        /* Wait inside a file transfer: poll @p p while the keyboard, screen and
+         * services stay served. >0 ready, 0 nothing for @p ms, -1 cancelled. */
+        int (*io_wait)(struct zt_ctx *c, struct pollfd *p, size_t n, int ms);
     } core;
 } zt_ctx;
 
