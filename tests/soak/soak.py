@@ -80,6 +80,19 @@ class Tcp:
         self.fd = self.conn = None
 
 
+def torn(sent, got, tty):
+    """Is @p got what an unplugged cable leaves of @p sent: its beginning?
+
+    On a terminal the kernel can also lose a piece shortly before the end: a hangup empties
+    its buffer of 4095 bytes, and what was still behind it can arrive afterwards. A plain
+    read() loop sees the same, so one such gap is allowed there."""
+    if sent.startswith(got):
+        return True
+    a = next(i for i in range(len(got)) if sent[i:i + 1] != got[i:i + 1])
+    end = got[a:]
+    return tty and len(end) <= 65536 and end in sent[a:a + len(end) + 65536]
+
+
 class Soak:
     def __init__(self, name, zyterm, seconds, seed, growth):
         self.growth = growth
@@ -327,8 +340,7 @@ class Soak:
         self.dev.unplug(hard)
         self.live, self.out, self.heard = False, b"", b""
         if hard:
-            # What was on its way may be lost, but only from the end: the log goes on with
-            # an exact piece of it, then the next "#plug".
+            # What was on its way may be lost, see torn(). Then comes the next "#plug".
             before = b"".join(self.want)
             self.want.clear()
             self.want_n = 0
@@ -348,7 +360,7 @@ class Soak:
                 if time.monotonic() - self.moved > HANG:
                     raise Failed("does not connect again: log goes on with %r" % self.rest[-80:])
             i = self.rest.index(mark)
-            if self.rest[:i] != before[:i]:
+            if not torn(before, self.rest[:i], self.name != "tcp"):
                 raise Failed(f"changed while unplugging: {self.rest[:i][-80:]!r}")
             self.seen += i
             self.lost += len(before) - i
@@ -478,6 +490,14 @@ def main():
                    help="KiB of memory allowed after warming up (more for ASan builds)")
     a.add_argument("--zyterm", default=os.path.join(HERE, "../../zyterm"))
     a = a.parse_args()
+    line = b"".join(b"%d," % i for i in range(40000))  # does torn() see what it should?
+    n = len(line)
+    assert torn(line, line[:n // 2], False) and torn(line, b"", True)
+    assert torn(line, line[:n - 9000] + line[n - 4905:n - 700], True)
+    assert not torn(line, line[:n - 9000] + line[n - 4905:n - 700], False)
+    assert not torn(line, line[:n - 9000] + b"x" + line[n - 8999:], True)
+    assert not torn(line, line[:9000] + line[13095:], True)
+    assert not torn(line, line + b"x", True)
     if not sys.platform.startswith("linux"):
         sys.exit("the endurance test needs Linux")
     os.nice(5)
