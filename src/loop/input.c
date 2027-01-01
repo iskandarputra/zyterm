@@ -415,6 +415,14 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
                   : c->log.format == ZT_LOG_RAW ? "raw"
                                                 : "text");
         break;
+    case 'i':
+        if (!c->proto.can) {
+            set_flash(c, "the list of CAN IDs needs --can");
+            break;
+        }
+        c->tui.dialog_page = 0;
+        draw_can_ids(c);
+        return;
     case 'F': /* NOTE: lowercase 'f' is already flow-control above.
                * Uppercase F cycles framing mode. */
         c->proto.mode = (c->proto.mode + 1) % ZT_FRAME__COUNT;
@@ -1060,6 +1068,16 @@ static void handle_key(zt_ctx *c, const unsigned char *buf, size_t n) {
      * doesn't accidentally also trigger its normal action. Without
      * this, popup_active stays true → the main loop skips repaints →
      * the popup is stuck on screen. */
+    if (c->proto.can_view) {
+        if (dialog_page_key(c, buf, n)) {
+            draw_can_ids(c);
+            return;
+        }
+        c->proto.can_view   = false;
+        c->tui.popup_active = false;
+        apply_layout(c);
+        return;
+    }
     if (c->tui.keybind_visible) {
         if (dialog_page_key(c, buf, n)) {
             draw_keybind_popup(c);

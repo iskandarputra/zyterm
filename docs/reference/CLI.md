@@ -64,7 +64,7 @@ Reconnect is on by default; see [ADR-0004](../decisions/0004-reconnect-on-by-def
 | --- | --- | --- | --- |
 | `-l`, `--log` | `<file>` | — | Append RX log with ms timestamps; opened `O_WRONLY\|O_CREAT\|O_APPEND` (`src/main.c:720`). `Ctrl+A l` toggles an auto-named `zyterm-YYYYMMDD-NNN.txt` at runtime. |
 | `--log-max-kb` | `<N>` | — | Rotate to `<file>.1` once the log exceeds N KB. `atol`, must be > 0 (`src/main.c:514`). |
-| `--log-format` | `<text\|json\|raw>` | `text` | Log encoding. `text` adds a timestamp per line; `json` is NDJSON records only; `raw` is the bytes exactly as received. |
+| `--log-format` | `<text\|json\|raw>` | `text` | Log encoding. `text` adds a timestamp per line; `json` is NDJSON records only; `raw` is the bytes exactly as received. `candump` (with `--can`): one frame per line as `candump -l` writes it, for canplayer, cantools and SavvyCAN. |
 | `--tx-ts` | — | off | Also write TX to the log with a `-> ` prefix (`src/main.c:520`). |
 | `--mute-dbg` | — | off | Hide `<dbg>`-level lines from the live view and scrollback; log files and hooks still get them. |
 | `--mute-inf` | — | off | Hide `<inf>`-level lines from the live view and scrollback; log files and hooks still get them. |
@@ -81,6 +81,7 @@ See the [logging-and-capture guide](../guide/logging-and-capture.md) for workflo
 | --- | --- | --- | --- |
 | `--frame` | `<raw\|cobs\|slip\|hdlc\|lenpfx>` | `raw` | Incoming frame decoder. `lenpfx` is a 16-bit little-endian length prefix (`src/main.c:539`). |
 | `--crc` | `<none\|ccitt\|ibm\|crc32>` | `none` | Trailing CRC stripped and verified per frame. `ccitt`/`ibm` are 16-bit (`src/main.c:554`). |
+| `--can` | `<rate>[,<opts>]` | off | Read a CAN bus through an slcan adapter and show each frame as `candump` does ([guide](../guide/can.md)). Rates `10k`, `20k`, `50k`, `100k`, `125k`, `250k`, `500k`, `800k`, `1M`. Options: `tx` allows sending, `canable` for CANable firmware, `fd=2M` or `fd=5M` for CAN FD (implies `canable`). Not with `--frame`, `--autobaud` or file transfers. |
 
 See [design/FRAMING_AND_CRC](../design/FRAMING_AND_CRC.md) for the decoder internals.
 

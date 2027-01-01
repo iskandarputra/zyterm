@@ -63,6 +63,7 @@ is the `main` branch; the [changelog](CHANGELOG.md) says what is not released ye
 | Live data rate on screen                        |      —       |      —       |      —       |      ·       |      ✓       |
 | Packet decoders (COBS / SLIP / HDLC) + CRC      |      —       |      —       |      —       |      —       |      ✓       |
 | JSON logs                                       |      —       |      —       |      —       |      —       |      ✓       |
+| CAN bus view, through an slcan adapter          |      —       |      —       |      —       |      —       |      ✓       |
 | View in a web browser                           |      —       |      —       |      —       |      —       |      ✓       |
 
 ✓ yes · partly, or via an external tool — no

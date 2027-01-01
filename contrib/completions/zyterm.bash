@@ -13,7 +13,7 @@ _zyterm() {
         --autobaud
         -l --log --log-max-kb --log-format --tx-ts --mute-dbg --mute-inf --dump
         --replay --replay-speed --rec --diff --script --script-check
-        --frame --crc
+        --frame --crc --can
         --http --webroot --http-cors --http-token --metrics
         --detach --headless --attach --take --sessions --filter --profile
         --profile-save --watch --watch-beep --macro --on-match --on-connect
@@ -51,11 +51,13 @@ _zyterm() {
             --on-connect|--on-disconnect)
             COMPREPLY=(); return 0 ;;
         --log-format)
-            COMPREPLY=( $(compgen -W "text json raw" -- "$cur") ); return 0 ;;
+            COMPREPLY=( $(compgen -W "text json raw candump" -- "$cur") ); return 0 ;;
         --frame)
             COMPREPLY=( $(compgen -W "raw cobs slip hdlc lenpfx" -- "$cur") ); return 0 ;;
         --crc)
             COMPREPLY=( $(compgen -W "none ccitt ibm crc32" -- "$cur") ); return 0 ;;
+        --can)
+            COMPREPLY=( $(compgen -W "125k 250k 500k 1M 500k,tx 500k,canable" -- "$cur") ); return 0 ;;
         --webroot)
             _filedir -d; return 0 ;;
         --theme)

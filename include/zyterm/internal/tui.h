@@ -52,6 +52,8 @@ int  search_scrollback(zt_ctx *c, int dir);
 /** Does @p line contain @p query? Case counts only if the query has a capital. */
 bool search_match(const char *line, const char *query);
 void draw_lines_dialog(zt_ctx *c);
+/** Ctrl+A i: the latest frame of every CAN ID. */
+void draw_can_ids(zt_ctx *c);
 /** Take over the terminal on fds 0 and 1: raw keys, own screen, mouse, layout. */
 void ui_open(zt_ctx *c);
 /** Forget every open dialog and prompt, without drawing. */

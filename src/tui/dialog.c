@@ -330,9 +330,10 @@ void draw_settings_page(zt_ctx *c) {
         ROW(NULL, "logging", on_off(c->log.fd >= 0));
         ROW(NULL, "file", c->log.path ? c->log.path : "none");
         ROW("c", "format",
-            c->log.format == ZT_LOG_JSON  ? "json"
-            : c->log.format == ZT_LOG_RAW ? "raw"
-                                          : "text");
+            c->log.format == ZT_LOG_JSON      ? "json"
+            : c->log.format == ZT_LOG_RAW     ? "raw"
+            : c->log.format == ZT_LOG_CANDUMP ? "candump"
+                                              : "text");
         ROW(NULL, "start a new file at", a);
         ROW("e", "timestamp sent lines", on_off(c->proto.tx_ts));
         ROW(NULL, "written", b);
@@ -453,6 +454,7 @@ void draw_keybind_popup(zt_ctx *c) {
         {.key = "f", .label = "flow control"},
         {.key = "F", .label = "frame mode"},
         {.key = "K", .label = "CRC"},
+        {.key = "i", .label = "CAN IDs"},
         {.key = "G", .label = "raw mode"},
         {.label = "Typing", .heading = true},
         {.key = "enter", .label = "send line"},
@@ -473,4 +475,17 @@ void draw_keybind_popup(zt_ctx *c) {
     draw_dialog(c, "all keys", ROWS(rows), 3, 0, "any other key closes");
     c->tui.keybind_visible = true;
     ob_flush();
+}
+
+void draw_can_ids(zt_ctx *c) {
+    static char ids[ZT_CAN_IDS][12], data[ZT_CAN_IDS][96];
+    zt_row      rows[ZT_CAN_IDS + 1];
+    int         n     = can_id_count(c);
+    c->proto.can_view = true;
+    for (int i = 0; i < n; i++) {
+        can_id_row(c, i, ids[i], data[i]);
+        rows[i] = (zt_row){.label = ids[i], .value = data[i]};
+    }
+    if (!n) rows[n++] = (zt_row){.label = "no frames yet"};
+    draw_dialog(c, "CAN IDs", rows, n, 1, 58, "any key closes");
 }

@@ -27,7 +27,47 @@ int fkey_index(const unsigned char *buf, size_t n);
 /** Parse F-key prefix; sets *out_consumed to the byte count if matched. */
 int    fkey_index_consume(const unsigned char *buf, size_t n, size_t *out_consumed);
 size_t expand_escapes(const char *src, char *dst, size_t cap);
-void   macro_fire(zt_ctx *c, int fkey_idx);
+
+/* ── proto/can.c: CAN through an slcan adapter (ADR-0015) ──────────────── */
+typedef struct {
+    uint32_t id;
+    bool     ext, rtr; /* 29-bit ID; remote request */
+    bool     fd, brs;  /* CAN FD; its faster data phase */
+    uint8_t  len, data[64];
+} zt_can_frame;
+
+#define ZT_SLCAN_MAX    144 /* one frame on the wire, with its CR */
+#define ZT_CAN_TEXT_MAX 256 /* one frame as text */
+#define ZT_CAN_IDS      512
+/* The text of one slice of input: "t0000\r" is 6 bytes and becomes 14. */
+#define ZT_CAN_TEXT_CAP (4096 * 3 + 2 * ZT_CAN_TEXT_MAX)
+typedef struct zt_can zt_can;
+
+bool                  slcan_decode(const char *s, size_t n, zt_can_frame *f);
+size_t                slcan_encode(const zt_can_frame *f, char out[ZT_SLCAN_MAX]);
+/** "123#DEAD" as cansend takes it. NULL, or what is wrong. */
+const char *can_parse(const char *s, size_t n, zt_can_frame *f);
+size_t      can_format(const zt_can_frame *f, char out[ZT_CAN_TEXT_MAX]);
+size_t      can_format_log(const zt_can_frame *f, const struct timespec *t,
+                           char out[ZT_CAN_TEXT_MAX]);
+
+/** --can: NULL, or the part that is wrong. */
+const char *can_setup(zt_ctx *c, const char *spec);
+/** Tell the adapter speed and mode, after every open. Goes on in can_tick(). */
+void can_open(zt_ctx *c);
+void can_close(zt_ctx *c);
+void can_free(zt_ctx *c);
+void can_tick(zt_ctx *c);
+/** Milliseconds until can_tick() is due, or -1. */
+int can_due_ms(const zt_ctx *c);
+/** Turn at most 4096 bytes from the adapter into lines of text. */
+size_t can_rx(zt_ctx *c, const unsigned char *buf, size_t n, const unsigned char **text);
+/** Collect what the user sends; false when it has to go out as it is. */
+bool can_tx(zt_ctx *c, const unsigned char *buf, size_t n);
+void can_status(const zt_ctx *c, char *out, size_t cap);
+int  can_id_count(const zt_ctx *c);
+void can_id_row(const zt_ctx *c, int i, char id[12], char data[96]);
+void macro_fire(zt_ctx *c, int fkey_idx);
 
 /* ── proto/xmodem.c ────────────────────────────────────────────────────── */
 int xmodem_send(zt_ctx *c, const char *path);
