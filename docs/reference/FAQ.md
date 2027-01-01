@@ -14,11 +14,10 @@ Quick links: [CLI flags](CLI.md) · [Keybindings](KEYBINDINGS.md) ·
 
 ## Is my command history saved between sessions?
 
-**No. History is in-memory only and is lost when zyterm exits.** There is no
-`~/.zyterm_history`, `~/.zyterm/history`, or similar file — the history ring
-(`history_push`/`history_at`) never touches disk. The `Up`/`Down` arrows recall
-entries only within the current session. This is a deliberate decision; see
-[ADR-0006: in-memory history and bookmarks](../decisions/0006-in-memory-history-and-bookmarks.md).
+**Only if you ask for it.** Start with `--history`, or put `history = true` in
+`~/.config/zyterm/config.conf`. Each adapter then has its own file in `~/.local/state/zyterm/`, which only
+you can read. See [History and snippets](../guide/automation.md#history-and-snippets), and
+[ADR-0016](../decisions/0016-history-on-disk-opt-in.md) for the reasons.
 
 If you need a durable record of what was sent and received, enable logging
 (`-l/--log <file>` or `Ctrl+A l`) — see
@@ -26,10 +25,10 @@ If you need a durable record of what was sent and received, enable logging
 
 ## Are my bookmarks saved?
 
-**No — bookmarks are also in-memory only.** `Ctrl+A +` adds a bookmark at the
+**No — bookmarks are in memory only.** `Ctrl+A +` adds a bookmark at the
 current scrollback offset and `Ctrl+A [` lists them, but they live in a fixed
-in-process array (`src/ext/bookmarks.c`) and are gone on exit. Same rationale as
-history: [ADR-0006](../decisions/0006-in-memory-history-and-bookmarks.md).
+in-process array (`src/ext/bookmarks.c`) and are gone on exit. They point into
+the scrollback of one session: [ADR-0006](../decisions/0006-in-memory-history-and-bookmarks.md).
 
 ## Where do my profiles live, then?
 

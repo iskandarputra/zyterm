@@ -24,6 +24,7 @@
  *   watch_beep   = true|false
  *   echo, hex, timestamps, level_colors, device_colors, hide_dbg, hide_inf,
  *   mouse, tx_timestamps = true|false (the settings menu)
+ *   history      = true|false
  *   watch        = <regex>          (repeatable, up to ZT_WATCH_MAX)
  *   macro<n>     = <string>         (n = 1..12, e.g. `macro1 = AT+RST\r`)
  *
@@ -50,23 +51,25 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-/* Resolve "$XDG_CONFIG_HOME/zyterm/<name>.conf" (falling back to
- * "$HOME/.config/zyterm/<name>.conf"). Exposed for ext/profile_watch.c. */
-void zt_profile_path(const char *name, char *out, size_t cap) {
+void zt_config_path(const char *file, char *out, size_t cap) {
     const char *xdg  = getenv("XDG_CONFIG_HOME");
     const char *home = getenv("HOME");
     if (!home || !*home) home = "."; /* e.g. a bare systemd unit or cron job */
     if (xdg && *xdg)
-        snprintf(out, cap, "%s/zyterm/%s.conf", xdg, name);
+        snprintf(out, cap, "%s/zyterm/%s", xdg, file);
     else
-        snprintf(out, cap, "%s/.config/zyterm/%s.conf", home, name);
+        snprintf(out, cap, "%s/.config/zyterm/%s", home, file);
 }
 
-static void profile_path(const char *name, char *out, size_t cap) {
-    zt_profile_path(name, out, cap);
+/* "$XDG_CONFIG_HOME/zyterm/<name>.conf", or "$HOME/.config/zyterm/<name>.conf".
+ * Exposed for ext/profile_watch.c. */
+void zt_profile_path(const char *name, char *out, size_t cap) {
+    char file[PATH_MAX];
+    snprintf(file, sizeof file, "%s.conf", name);
+    zt_config_path(file, out, cap);
 }
 
-static void mkparent(const char *path) {
+void zt_make_parent(const char *path) {
     char tmp[PATH_MAX];
     strncpy(tmp, path, sizeof tmp - 1);
     tmp[sizeof tmp - 1] = 0;
@@ -112,11 +115,11 @@ static int name_index(const char *const *names, int n, const char *v) {
 
 /* Every key a file may hold. Its place here is its bit in ctx.ext.fixed_keys. */
 static const char *const kKeys[] = {
-    "device",     "baud",      "data_bits",  "parity",        "stop_bits",
-    "flow",       "reconnect", "osc52",      "frame",         "crc",
-    "log_format", "map_out",   "map_in",     "theme",         "watch_beep",
-    "echo",       "hex",       "timestamps", "level_colors",  "device_colors",
-    "hide_dbg",   "hide_inf",  "mouse",      "tx_timestamps", "pace"};
+    "device",       "baud",          "data_bits",  "parity",   "stop_bits",  "flow",
+    "reconnect",    "osc52",         "frame",      "crc",      "log_format", "map_out",
+    "map_in",       "theme",         "watch_beep", "echo",     "hex",        "timestamps",
+    "level_colors", "device_colors", "hide_dbg",   "hide_inf", "mouse",      "tx_timestamps",
+    "pace",         "history"};
 enum { BIT_DEVICE = 0, BIT_WATCH = 40, BIT_MACRO1 = 41 };
 
 static int key_bit(const char *k) {
@@ -158,7 +161,7 @@ static void set_hex(zt_ctx *c, bool on) {
  * @p skip (bits of kKeys). */
 static int load_file(zt_ctx *c, const char *name, unsigned long long skip) {
     char path[PATH_MAX];
-    profile_path(name, path, sizeof path);
+    zt_profile_path(name, path, sizeof path);
     FILE *fp = fopen(path, "r");
     if (!fp) return -1;
     /* Watches are repeatable, so the first `watch =` line of a load pass clears
@@ -244,6 +247,8 @@ static int load_file(zt_ctx *c, const char *name, unsigned long long skip) {
             c->log.mute_inf = on;
         else if (!strcmp(k, "tx_timestamps"))
             c->proto.tx_ts = on;
+        else if (!strcmp(k, "history"))
+            c->ext.history_on = on;
         else if (!strcmp(k, "mouse") && !zt_g_ui_active) /* the terminal is told once */
             c->tui.mouse_tracking = on;
     }
@@ -353,8 +358,8 @@ static const char *yes_no(bool on) {
  * they are what every port gets; those belong to the terminal, not to an adapter. */
 static int save_file(zt_ctx *c, const char *name, bool with_device, bool all) {
     char path[PATH_MAX];
-    profile_path(name, path, sizeof path);
-    mkparent(path);
+    zt_profile_path(name, path, sizeof path);
+    zt_make_parent(path);
     /* Into a new file that then takes the name, so a full disk or a crash can't
      * leave half a profile. A link, as dotfile managers make, keeps pointing to
      * its file. */
@@ -381,6 +386,8 @@ static int save_file(zt_ctx *c, const char *name, bool with_device, bool all) {
     fprintf(fp, "reconnect = %s\n", yes_no(c->core.reconnect));
     if (all || c->proto.osc52_enabled != c->ext.base_osc52)
         fprintf(fp, "osc52 = %s\n", yes_no(c->proto.osc52_enabled));
+    if (all || c->ext.history_on != c->ext.base_history)
+        fprintf(fp, "history = %s\n", yes_no(c->ext.history_on));
     fprintf(fp, "frame = %s\n", kFrame[c->proto.mode]);
     fprintf(fp, "crc = %s\n", kCrc[c->proto.crc_mode]);
     fprintf(fp, "log_format = %s\n", kLog[c->log.format]);

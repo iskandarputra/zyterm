@@ -95,5 +95,8 @@ void fuzzy_enter(zt_ctx *c);
 void fuzzy_exit(zt_ctx *c);
 bool fuzzy_handle(zt_ctx *c, unsigned char k);
 void fuzzy_draw(zt_ctx *c);
+void fuzzy_move(zt_ctx *c, int step);
+/** The text Enter would use, or NULL. */
+const char *fuzzy_current(zt_ctx *c);
 
 #endif /* ZYTERM_INTERNAL_TUI_H_ */

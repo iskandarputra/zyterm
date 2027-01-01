@@ -77,7 +77,7 @@ always one of the kinds above in disguise.
   grounded in `src/loop/input.c`.
 - [`SCRIPTING.md`](reference/SCRIPTING.md) — the script language: every command, `expect`, `run`.
 - [`EMBEDDING.md`](reference/EMBEDDING.md) — the 7-symbol embedding surface and `zyterm_embed.a`.
-- [`FAQ.md`](reference/FAQ.md) — including the corrections (history/bookmarks are in-memory only;
+- [`FAQ.md`](reference/FAQ.md) — including the corrections (history is saved only on request;
   profiles persist at `~/.config/zyterm/<name>.conf`).
 
 ### `invariants/` — binding rules

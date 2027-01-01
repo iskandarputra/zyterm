@@ -19,6 +19,7 @@
 #define _GNU_SOURCE
 #endif
 
+#include <limits.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -57,7 +58,8 @@ struct termios2 {
 #define ZT_INPUT_CAP      4096       /**< Max chars in the on-screen input line.   */
 #define ZT_LINEBUF_CAP    4096       /**< Max chars in a single log/render line.   */
 #define ZT_READ_CHUNK     65536      /**< Largest single read() from serial/stdin. */
-#define ZT_HISTORY_CAP    128        /**< Command-history ring capacity.           */
+#define ZT_SNIPPET_MAX    200        /**< Lines read from the snippets file.       */
+#define ZT_HISTORY_CAP    1000       /**< Command-history ring capacity.           */
 #define ZT_FLUSH_DELAY_US 2000       /**< Stdout output buffer flush delay.        */
 #define ZT_HUD_REFRESH_MS 500        /**< HUD repaint cadence.                     */
 #define ZT_SCROLLBACK_CAP 10000      /**< Scrollback ring-buffer line count.       */
@@ -385,7 +387,12 @@ typedef struct zt_ctx {
         bool bookmark_mode;
         int  bookmark_num; /**< Digits typed so far.                      */
 
-        /* Tier 4 — fuzzy finder overlay */
+        /* The finder (Ctrl+A .) and the snippets it offers. The text shares the
+         * name's allocation. */
+        struct {
+            char *name, *text;
+        } snip[ZT_SNIPPET_MAX];
+        int    snip_count;
         bool   fuzzy_mode;
         char   fuzzy_buf[ZT_SEARCH_CAP];
         size_t fuzzy_len;
@@ -584,9 +591,13 @@ typedef struct zt_ctx {
         unsigned long long fixed_keys;         /**< Keys set by a flag.                */
         int                cli_watches;        /**< The first ones come from --watch.  */
         zt_theme           base_theme;         /**< What every port gets.              */
-        bool               base_osc52;
-        int                profile_inotify_fd;
-        int                profile_inotify_wd;
+        bool               base_osc52, base_history;
+        /* History on disk; see ext/history.c */
+        bool history_on, history_failed;
+        int  history_lines;          /**< In the file.                       */
+        char history_file[PATH_MAX]; /**< "" until the port is known.        */
+        int  profile_inotify_fd;
+        int  profile_inotify_wd;
         /* Pending reload: set by an inotify event, run once the file is quiet. */
         char            profile_basename[256];
         struct timespec profile_event_at;

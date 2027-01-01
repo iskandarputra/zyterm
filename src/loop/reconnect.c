@@ -61,7 +61,10 @@ int reconnect_attempt(zt_ctx *c) {
     (void)port_rediscover(c);
 
     /* Started without the adapter: only now can it be recognised. */
-    if (c->tui.never_connected) (void)settings_load(c);
+    if (c->tui.never_connected) {
+        (void)settings_load(c);
+        history_open(c);
+    }
 
     /* A socket connects on a helper thread: a name lookup can take many seconds
      * (ZT-079). Until it is done this fails with EINPROGRESS. */

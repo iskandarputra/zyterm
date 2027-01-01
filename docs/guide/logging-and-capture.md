@@ -6,8 +6,7 @@ asciinema cast of a whole session. This page covers all four, plus log formats,
 rotation, and timestamps.
 
 Unlike scrollback and history, **logs are real files** — they persist after you
-quit. Command history and bookmarks do not; they live in memory only (see
-[decisions/0006-in-memory-history-and-bookmarks.md](../decisions/0006-in-memory-history-and-bookmarks.md)).
+quit. Bookmarks live in memory only, and command history does too unless you start with `--history`.
 
 For the full flag grammar see [reference/CLI.md](../reference/CLI.md).
 
@@ -149,11 +148,9 @@ This is different from `--log` (which records the serial *data*) and from
 | `--log` / `Ctrl+A l` log files | Yes — real files on disk. |
 | `--rec` asciinema cast | Yes — real file on disk. |
 | Profiles (`--profile-save`) | Yes — `~/.config/zyterm/<name>.conf`. |
-| Command history | No — in memory, lost on exit. |
+| Command history | Only with `--history` — `~/.local/state/zyterm/<id>.history`. |
 | Bookmarks | No — in memory, lost on exit. |
 | Scrollback | No — in memory ring, lost on exit. |
 
-The in-memory choice for history and bookmarks is deliberate; the reasoning is in
-[decisions/0006-in-memory-history-and-bookmarks.md](../decisions/0006-in-memory-history-and-bookmarks.md),
-and the [reference/FAQ.md](../reference/FAQ.md) corrects the older (false) claim
-that zyterm wrote a `~/.zyterm_history` file.
+The reasons are in [ADR-0016](../decisions/0016-history-on-disk-opt-in.md) and
+[ADR-0006](../decisions/0006-in-memory-history-and-bookmarks.md).

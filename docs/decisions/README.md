@@ -36,7 +36,7 @@ Each record follows a fixed shape:
 | [0003](0003-epoll-splice-fastpath-deferred.md) | epoll+splice fast path deferred | accepted | `fastio.c` scaffolding kept but unwired; `poll(2)` ships. |
 | [0004](0004-reconnect-on-by-default.md) | Auto-reconnect on by default | accepted | Hardware gets unplugged; reconnect defaults ON, `--no-reconnect` opts out. |
 | [0005](0005-rfc2217-deferred.md) | `rfc2217://` deferred to a stub | accepted | `rfc2217://` is a deliberate NYI stub; use ser2net raw + `tcp://`. |
-| [0006](0006-in-memory-history-and-bookmarks.md) | History & bookmarks in memory only | accepted | Line-edit history and bookmarks are session-scoped; profiles persist. |
+| [0006](0006-in-memory-history-and-bookmarks.md) | History & bookmarks in memory only | superseded in part by 0016 | Line-edit history and bookmarks are session-scoped; profiles persist. |
 | [0007](0007-http-bridge-auth-model.md) | HTTP bridge auth model | accepted | Origin/Host-pinned by default; `--http-token` adds an optional bearer token on write routes. |
 | [0008](0008-device-rx-escape-default-deny.md) | Device RX escapes default-denied | superseded in part by 0009 | Untrusted device escapes are neutralized to inert caret notation; raw passthrough is opt-in. |
 | [0009](0009-device-rx-sgr-only-filter.md) | Device RX SGR-only filter, on by default | accepted | A bounded SGR-only parser lets device colour render by default; OSC/cursor/title still neutralized; `--no-sgr` restores deny-all. |
@@ -46,6 +46,7 @@ Each record follows a fixed shape:
 | [0013](0013-own-script-language.md) | A small script language of our own | accepted | `--script`, `src/ext/script.c`; not Lua. |
 | [0014](0014-macos-beta.md) | Linux is supported, macOS is a beta | accepted | Built and tested in CI; differences live in `src/core/compat.c`. Replaces the Linux-only rule of 0001. |
 | [0015](0015-can-as-text.md) | CAN frames become lines of text | accepted | `--can` decodes slcan adapters; listens only unless told otherwise. |
+| [0016](0016-history-on-disk-opt-in.md) | History can be saved, if you ask for it | accepted | `--history`, one private file per adapter; nothing typed at a password prompt is kept. |
 
 ## Related
 

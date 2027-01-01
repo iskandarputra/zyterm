@@ -118,8 +118,9 @@ editing works the way you'd expect:
 | `Ctrl+L` | redraw / clear the screen |
 | `Esc` | discard the current input line |
 
-History is kept for the session so `Up` recalls what you sent earlier. It lives
-in memory only — see "What isn't saved" below.
+History is kept for the session so `Up` recalls what you sent earlier. Start
+with `--history` to also keep it for the next time, see
+[History and snippets](automation.md#history-and-snippets).
 
 If you need to send line endings other than a bare `\r`, rewrite them on the way
 out with `--map-out` (modes: `none`, `cr`, `lf`, `crlf`, `cr-crlf`, `lf-crlf`),
@@ -192,10 +193,7 @@ Two command keys are easy to misread, so to be explicit: `Ctrl+A a` sends a
 literal `0x01` (Ctrl+A) byte *to the device*, and `Ctrl+A A` (capital) runs an
 autobaud probe. Older notes claimed `a` was autobaud — it isn't.
 
-The `Ctrl+A .` "fuzzy history" finder filters your input history as you type.
-It was non-functional before 1.3.0 — it scanned from an always-NULL slot and no
-keystrokes reached it — and was repaired in the ZT-008 fix; see
-[tracking/KNOWN_ISSUES.md](../tracking/KNOWN_ISSUES.md).
+`Ctrl+A .` finds a line you sent before, or one of your [snippets](automation.md#history-and-snippets).
 
 ## Quitting
 
@@ -209,10 +207,8 @@ shell.
 ## What isn't saved
 
 Logs are real files on disk — see [logging-and-capture.md](logging-and-capture.md).
-But your **command history and bookmarks live in memory only** and are gone when
-you quit. There is no `~/.zyterm_history` or bookmarks file; the rationale is
-recorded in [decisions/0006-in-memory-history-and-bookmarks.md](../decisions/0006-in-memory-history-and-bookmarks.md).
-Connection settings, by contrast, *can* be persisted. Press `s` in the settings menu (`Ctrl+A o`)
+Your **bookmarks live in memory only**, and so does your **command history** unless you start with
+`--history`. Connection settings, by contrast, *can* be persisted. Press `s` in the settings menu (`Ctrl+A o`)
 and they load by themselves the next time you use this adapter. Or save a named set with
 `--profile-save <name>` (written to `~/.config/zyterm/<name>.conf`) and reload
 with `--profile <name>`, covered in [automation.md](automation.md).

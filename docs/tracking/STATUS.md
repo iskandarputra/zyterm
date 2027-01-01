@@ -44,6 +44,7 @@ absent or marked deferred below is not a working feature.
 | AUR, Debian | 🟡 | Recipes in `packaging/` build in CI. Publishing needs the maintainer: [RELEASE.md](../ops/RELEASE.md#package-channels). |
 | Output filter | ✅ | `--filter <cmd>` pipes RX through an external command (`src/ext/filter.c`). |
 | Event hooks | ✅ | `--on-match /RE/=CMD`, `--on-connect`, `--on-disconnect`; `send:` action injects TX (`src/ext/hooks.c`). |
+| History, snippets, finder | ✅ | `--history` saves per adapter (`src/ext/history.c`, [ADR-0016](../decisions/0016-history-on-disk-opt-in.md)); `Ctrl+A .` searches history and snippets (`src/tui/fuzzy.c`). |
 | Saved settings | ✅ | Per adapter (`devices/<id>.conf`) and for every port (`config.conf`), loaded by themselves (`src/ext/profile.c`). |
 | Profiles | ✅ | `--profile` / `--profile-save`, persisted at `~/.config/zyterm/<name>.conf`, inotify hot-reload (`src/ext/profile.c`, `profile_watch.c`). |
 | Recording (asciinema) | ✅ | `--rec <file>` cast capture (`src/log/record_cast.c`). |
@@ -68,6 +69,6 @@ functionality and never re-advertised in the README. Latent bugs in the dead pat
 | epoll/splice fast path | ⏸ | **Removed 2026-07** — `src/serial/fastio.c` was entirely unwired dead code (no call site) and is deleted; the runtime uses `poll(2)`. Rationale in [ADR-0003](../decisions/0003-epoll-splice-fastpath-deferred.md); the old code is in git history if the `splice`-to-logfile idea is ever revived ([ROADMAP](../plans/ROADMAP.md)). |
 | `rfc2217://` transport | ⏸ | Intentional stub: `transport_open()` `zt_die`s "NYI; use ser2net raw + tcp://" (`src/serial/transport.c`) → [ADR-0005](../decisions/0005-rfc2217-deferred.md). |
 | Multi-pane | 📋 | **No code today** — the non-functional stub (`src/ext/multi.c`, file-static panes + a blocking read) was removed 2026-07. Real multi-pane is greenfield on the [ROADMAP](../plans/ROADMAP.md). |
-| In-memory history & bookmarks | ⏸ | History and bookmarks are in-memory only and lost on exit; no `~/.zyterm_history` / `~/.zyterm/bookmarks` file is written → [ADR-0006](../decisions/0006-in-memory-history-and-bookmarks.md). |
+| In-memory bookmarks | ⏸ | Lost on exit: they point into the scrollback of one session → [ADR-0006](../decisions/0006-in-memory-history-and-bookmarks.md). |
 
 _Last updated: 2026-12-31._

@@ -116,6 +116,11 @@ Turn on the kernel's RS-485 mode. \fIopts\fR is a comma-separated list of
 \fBdelay\-before=\fIms\fR and \fBdelay\-after=\fIms\fR. Needs driver support;
 options the driver ignores are named.
 .TP
+.BR \-\-history ", " \-\-no\-history
+Keep the lines you send in a private file for this adapter. Off by default.
+A line that starts with a space is not saved, and nothing typed at a password
+prompt is kept.
+.TP
 .B \-\-no\-config
 Ignore config.conf and the settings saved for this port.
 .TP
@@ -232,8 +237,13 @@ last one wins.
 Profiles loaded by \fB\-\-profile\fR and written by \fB\-\-profile\-save\fR
 (honours \fB$XDG_CONFIG_HOME\fR).
 .PP
-Line-edit history and scrollback bookmarks are held in memory only; zyterm
-does not write a history or bookmarks file.
+.TP
+.I ~/.config/zyterm/snippets
+Lines of \fIname\fR = \fItext\fR for the finder, \fBCtrl+A .\fR
+.TP
+.I ~/.local/state/zyterm/<id>.history
+What was sent, for each adapter, with \fB\-\-history\fR only (honours
+\fB$XDG_STATE_HOME\fR).
 .SH SECURITY
 zyterm trusts the user who runs it; it is not designed to be exposed to a
 network. Two surfaces widen that boundary and are hardened accordingly:

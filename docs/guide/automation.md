@@ -82,6 +82,7 @@ top of the file:
 | `log_format` | `text`/`json`/`raw`/`candump`            | `--log-format`     |
 | `map_out`    | `none`/`cr`/`lf`/`crlf`/`cr-crlf`/`lf-crlf` | `--map-out`     |
 | `map_in`     | same as `map_out`                       | `--map-in`         |
+| `history`    | `true` / `false`                         | `--history`        |
 | `pace`       | `20ms` or `20ms,2ms`                     | `--pace`           |
 | `theme`      | `dark`/`light`/`mono`                    | `--theme`          |
 | `echo`       | `true` / `false`                         | `--echo`           |
@@ -135,6 +136,32 @@ settings also apply to `--dump` and transfers. `--no-config` skips both files, w
 script that must behave the same on every computer. To forget an adapter, delete its file.
 
 With `--profile`, the adapter's file is not used, and `s` saves in the profile.
+
+### History and snippets
+
+**History.** `Up` and `Ctrl+A .` recall what you sent in this session. To keep it for the next one, start with
+`--history`, or write `history = true` in `~/.config/zyterm/config.conf`. Each adapter has its own file in
+`~/.local/state/zyterm/`, which only you can read, with at most 1,000 lines.
+
+Passwords:
+
+- What you type while the board shows a password prompt is not kept, not even for `Up`.
+- zyterm recognises a prompt by words such as "password", "passphrase" or "PIN". **It can miss an unusual
+  one.** Start the line with a space if in doubt: such a line is never saved.
+- A command that contains a secret is saved like any other. A space in front helps here too.
+- Delete the file to forget everything.
+
+**Snippets** are commands with a name. Write them in `~/.config/zyterm/snippets`:
+
+```ini
+# name = text
+net up = setenv ipaddr 10.0.0.2; ping 10.0.0.1
+flash  = run update
+```
+
+`Ctrl+A .` lists snippets first, then history. Type to narrow the list, choose with the arrow keys, and
+`Enter` puts the text in the input line. Nothing is sent before you press `Enter` again. To send something
+with a single key, use a macro.
 
 ### Hot-reload
 
