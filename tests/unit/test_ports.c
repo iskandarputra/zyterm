@@ -165,7 +165,10 @@ static void test_start(void) {
             struct pollfd p = {.fd = m, .events = POLLIN};
             if (poll(&p, 1, 50) > 0) {
                 ssize_t r = read(m, seen + n, sizeof seen - 1 - n);
-                if (r > 0) n += (size_t)r;
+                if (r > 0)
+                    n += (size_t)r;
+                else
+                    usleep(20000); /* closed: the process is about to end */
             }
             seen[n] = '\0';
             if (!sent && strstr(seen, "choose a port") && strstr(seen, "esc quit"))
