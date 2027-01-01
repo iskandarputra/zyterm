@@ -240,7 +240,8 @@ class Soak:
         self.attached_n += 1
         self.resize()
         os.set_blocking(fd, False)
-        self.view_since = time.monotonic()
+        self.view_since = self.view_read = time.monotonic()
+        self.view_end = b""
 
     def resize(self):
         fcntl.ioctl(self.view[1], termios.TIOCSWINSZ, struct.pack(
@@ -256,7 +257,10 @@ class Soak:
         except OSError:
             b = b""
         if not b:
-            raise Failed("the window closed by itself")
+            raise Failed("the window closed by itself %.1f s after it opened, %.1f s after its "
+                         "last output: %r" % (time.monotonic() - self.view_since,
+                                              time.monotonic() - self.view_read, self.view_end))
+        self.view_end, self.view_read = (self.view_end + b)[-300:], time.monotonic()
 
     def leave(self, how):
         pid, fd = self.view
@@ -375,7 +379,8 @@ class Soak:
             self.resize()
         elif what == "scroll":
             os.write(self.view[1], self.rng.choice([b"\x1b[5~", b"\x1b[6~", b"\x1b[5~" * 9]))
-        elif what == "stall":
+        elif what == "stall" and self.view_read > self.mute_until:
+            # Never two in a row: a window that takes nothing for 2 s is let go, on purpose.
             self.mute_until = time.monotonic() + self.rng.random() * 1.5
 
     def measure(self, warm):

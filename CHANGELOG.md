@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   entry `dropped` and the metric `zyterm_rx_dropped_bytes_total` counted that, and are gone.
 - `--on-connect` and `--on-disconnect` always run. After a quick drop they could be skipped, and a server that
   hangs up at once is now called again once a second, not dozens of times (ZT-098).
+- `--attach` no longer fails with "no answer" on a busy computer (ZT-099). A window that hangs for 2 seconds is
+  still let go, but the message no longer says that the session ended.
 - `--log-max-kb` no longer cuts a line in two, with a time stamp inside it (ZT-096).
 
 ## [1.7.0] — 2027-01-01

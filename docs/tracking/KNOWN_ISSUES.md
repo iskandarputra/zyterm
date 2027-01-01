@@ -50,6 +50,7 @@ Regression tests: `tests/unit/test_open.c`.
 | ZT-096 | 🟠 | data loss | **Fixed** — When `--log-max-kb` rotated a text log in the middle of a line, the line was cut in two and a time stamp put inside it. Logs now rotate between lines. Found by `make soak`. `src/log/logio.c`. |
 | ZT-097 | 🔴 | data loss | **Fixed** — With `--threaded`, data that came faster than zyterm could show it was thrown away once 1 MiB was waiting, and was missing in the log too. Found by `make soak`. `src/loop/rx_thread.c`. |
 | ZT-098 | 🟠 | hooks | **Fixed** — `--on-connect` and `--on-disconnect` were skipped if the link had changed less than 100 ms before, so a login could be missing. A server that hung up at once was also called again dozens of times a second, now once. Found by `make soak`. `src/ext/hooks.c`, `src/loop/reconnect.c`. |
+| ZT-099 | ⚪ | sessions | **Fixed** — On a busy computer `--attach` could fail with "no answer": a session sent device text to a new window that had not made its request within 0.2 s. Found while looking into a `make soak` result. `src/net/session.c`. |
 
 ### 2027-01 wave — interface redesign (ZT-080 …)
 
@@ -212,4 +213,4 @@ don't-regress rule in [INVARIANTS.md](../invariants/INVARIANTS.md):
 - **F — Advertised-but-dead code** (ZT-008, ZT-019, ZT-023): the fuzzy finder is wired and bounded;
   the OSC 8 rewrite + its inert toggle were removed (2026-07-04) → [STATUS.md](STATUS.md).
 
-_Last updated: 2027-01-01 — ZT-079 and ZT-093 … ZT-098 fixed; none open._
+_Last updated: 2027-01-01 — ZT-079 and ZT-093 … ZT-099 fixed; none open._

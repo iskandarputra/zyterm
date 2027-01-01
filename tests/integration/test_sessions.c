@@ -22,7 +22,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
@@ -199,6 +201,32 @@ int main(void) {
     usleep(200000);
     open_window(&a, attach);
     ASSERT(see(&a, "while away", 5000) && see(&a, "first", 100), "the history is back");
+
+    SECTION("a window that is slow to ask (ZT-099)");
+    struct sockaddr_un sa = {.sun_family = AF_UNIX};
+    snprintf(sa.sun_path, sizeof sa.sun_path, "%s/zyterm.t.sock", g_dir);
+    int  slow = socket(AF_UNIX, SOCK_STREAM, 0);
+    char early;
+    ASSERT(connect(slow, (struct sockaddr *)&sa, sizeof sa) == 0, "connects");
+    usleep(500000);
+    (void)!write(dm, "too early\r\n", 11);
+    usleep(200000);
+    ASSERT(recv(slow, &early, 1, MSG_DONTWAIT) < 0, "gets no device text before it asked");
+    close(slow);
+    char piped[5000];
+    snprintf(piped, sizeof piped,
+             "(printf 'typed\\r' | %s --attach t >/dev/null 2>&1 & p=$!; sleep 1; kill $p)", g_bin);
+    (void)!system(piped);
+    char   sent[64] = {0};
+    size_t sn       = 0;
+    for (long end = ms_now() + 1500; ms_now() < end && sn < sizeof sent - 1;) {
+        struct pollfd p = {.fd = dm, .events = POLLIN};
+        if (poll(&p, 1, 50) != 1) continue;
+        ssize_t r = read(dm, sent + sn, sizeof sent - 1 - sn);
+        if (r <= 0) break;
+        sn += (size_t)r;
+    }
+    ASSERT(!strcmp(sent, "typed\r"), "piped text arrives, and nothing else");
 
     SECTION("the window is closed");
     shut(&a);
