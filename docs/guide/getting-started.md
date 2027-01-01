@@ -78,6 +78,11 @@ The screen is split into three zones:
 On a narrow terminal the least important items disappear first; the device name
 and anything that needs attention stay. Terminals under 12 rows skip the thin line.
 
+Light terminal? Start with `--theme light`, or press `Ctrl+A o`, go to the screen page and press `i`.
+`--theme mono` uses no colour at all. Put `theme = light` in a [profile](automation.md) to keep it.
+
+![The light theme on top, mono below](../assets/themes.png)
+
 The status bar repaints at roughly 60 fps and is rate-capped so a board spewing boot
 logs at high baud doesn't make the input bar stutter (`src/loop/runtime.c:241`).
 Incoming bytes still hit scrollback and the log immediately; only the redraw is

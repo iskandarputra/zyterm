@@ -260,7 +260,8 @@ void redraw_scrollback(zt_ctx *c) {
             }
         }
 
-        /* Scrollbar on right edge.
+        /* Scrollbar on right edge, only while scrolled back: in the live view
+         * it would scroll away with the text, piece by piece (ZT-090).
          *
          * Geometry:
          *   travel = vis - bar_h        (room the thumb can move in)
@@ -271,7 +272,7 @@ void redraw_scrollback(zt_ctx *c) {
          * `sb_offset` is mapped directly onto a fixed travel band so
          * both endpoints align exactly with the live tail and the top
          * of history regardless of how `sb_count` and `vis` relate. */
-        if (c->log.sb_count > vis) {
+        if (c->tui.sb_offset > 0 && c->log.sb_count > vis) {
             int bar_h = vis * vis / c->log.sb_count;
             if (bar_h < 1) bar_h = 1;
             if (bar_h > vis) bar_h = vis;

@@ -19,6 +19,7 @@
  *   osc52        = true|false
  *   map_out      = none|cr|lf|crlf|cr_crlf|lf_crlf
  *   map_in       = none|cr|lf|crlf|cr_crlf|lf_crlf
+ *   theme        = dark|light|mono
  *   watch_beep   = true|false
  *   watch        = <regex>          (repeatable, up to ZT_WATCH_MAX)
  *   macro<n>     = <string>         (n = 1..12, e.g. `macro1 = AT+RST\r`)
@@ -155,6 +156,9 @@ int profile_load(zt_ctx *c, const char *name) {
             (void)eol_parse(v, &c->proto.map_out);
         } else if (!strcmp(k, "map_in")) {
             (void)eol_parse(v, &c->proto.map_in);
+        } else if (!strcmp(k, "theme")) {
+            zt_theme t;
+            if (theme_parse(v, &t)) theme_set(c, t);
         } else if (!strcmp(k, "watch_beep")) {
             c->log.watch_beep = !strcmp(v, "true");
         } else if (!strcmp(k, "watch")) {
@@ -208,6 +212,7 @@ int profile_save(zt_ctx *c, const char *name) {
     fprintf(fp, "log_format = %s\n", LF[c->log.format]);
     fprintf(fp, "map_out = %s\n", eol_name(c->proto.map_out));
     fprintf(fp, "map_in = %s\n", eol_name(c->proto.map_in));
+    fprintf(fp, "theme = %s\n", theme_name(c->tui.theme));
     fprintf(fp, "watch_beep = %s\n", c->log.watch_beep ? "true" : "false");
     /* --watch patterns (repeatable) and F1..F12 macros. Both are single-line
      * (macros store literal \r/\n/\xNN escapes, resolved at fire time), so they

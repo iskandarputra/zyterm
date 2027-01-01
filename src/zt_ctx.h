@@ -138,6 +138,15 @@ typedef enum {
     ZT_DEPTH__COUNT
 } zt_depth;
 
+/** The operator's choice (--theme, profile, settings). Mono uses no colour at all,
+ *  only bold, dim and reverse. */
+typedef enum {
+    ZT_THEME_DARK = 0,
+    ZT_THEME_LIGHT,
+    ZT_THEME_MONO,
+    ZT_THEME__COUNT,
+} zt_theme;
+
 /** @brief Log file format. */
 typedef enum {
     ZT_LOG_TEXT = 0, /**< Line-prefixed human-readable (default).                */
@@ -351,7 +360,9 @@ typedef struct zt_ctx {
         int      sb_offset; /**< 0 = live view, >0 = scrolled back.       */
         bool     sb_redraw; /**< Deferred scrollback repaint pending.      */
 
-        zt_depth depth; /**< Colours this terminal can show (theme.c). */
+        zt_theme theme;
+        zt_depth term_depth; /**< What the terminal can show.               */
+        zt_depth depth;      /**< What we use: NONE with the mono theme.    */
 
         /* Tier 1 — throughput sparkline */
         uint64_t rx_bps_hist[ZT_SPARK_HIST];

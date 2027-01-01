@@ -95,7 +95,10 @@ int visible_len(const char *s);
 /* ── core/theme.c ──────────────────────────────────────────────────────── */
 
 /** Work out how many colours the terminal can show from the environment. */
-void theme_init(zt_ctx *c);
+void        theme_init(zt_ctx *c);
+void        theme_set(zt_ctx *c, zt_theme t);
+const char *theme_name(zt_theme t);
+bool        theme_parse(const char *s, zt_theme *out); /**< false on an unknown name. */
 /** Complete SGR string for @p role (starts with a reset, sets no background). */
 const char *th(const zt_ctx *c, zt_role role);
 /** SGR string for a line that matched `--watch` pattern number @p slot. */

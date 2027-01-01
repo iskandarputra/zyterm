@@ -324,10 +324,11 @@ operator explicitly opted into raw passthrough.
 - **zyterm's own colours are defined only in `src/core/theme.c`.** Drawing code names a role
   (`th(c, ZT_ROLE_MUTED)`), never a colour, and a state is never shown by colour alone: it also has
   a word or a symbol. Role strings start with a reset and set no background, so nothing leaks from
-  one item into the next and the operator's own background shows through. This concerns zyterm's
+  one item into the next and the operator's own background shows through. The only backgrounds are
+  the `--watch` highlights. See [ADR-0010](../decisions/0010-theme-roles-no-autodetect.md). This concerns zyterm's
   text only; device colours pass unchanged as described above.
-  - `where`: `make theme-check` (runs in CI) rejects colour escapes elsewhere in `src/`. Its
-    exemption list in the Makefile names the files that do not follow the rule yet.
+  - `where`: `make theme-check` (runs in CI) rejects colour escapes elsewhere in `src/`. Only the
+    `--help` text in `main.c` is exempt.
 
 - **Every synchronized frame is ended.** Paints are wrapped in `CSI ? 2026 h` / `l` so a terminal
   that supports it shows them at once. Begin and end never nest, and both terminal clean-up strings

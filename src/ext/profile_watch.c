@@ -141,7 +141,9 @@ void profile_watch_tick(zt_ctx *c) {
     if (profile_watch_due_ms(c) != 0) return;
     c->ext.profile_reload_pending = false;
 
+    zt_theme was                  = c->tui.theme;
     if (profile_load(c, c->ext.profile_name) == 0) {
+        if (c->tui.theme != was) c->tui.sb_redraw = true;
         log_notice(c,
                    "config reloaded: %s "
                    "(non-runtime-safe keys e.g. baud/device take effect on next reconnect)",
