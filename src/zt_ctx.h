@@ -169,7 +169,8 @@ typedef enum {
     ZT_LOG_TEXT = 0, /**< Line-prefixed human-readable (default).                */
     ZT_LOG_JSON = 1, /**< NDJSON/JSONL stream: one JSON object per line.         */
     ZT_LOG_RAW  = 2, /**< Raw byte capture (splice(2) fast path when possible). */
-    ZT_LOG__COUNT
+    ZT_LOG__COUNT,
+    ZT_LOG_CANDUMP /**< CAN frames as `candump -l`; only with --can. */
 } zt_log_format;
 
 /** @brief Line-ending translation modes for `--map-out` / `--map-in`.
@@ -535,10 +536,13 @@ typedef struct zt_ctx {
         unsigned      utf8_len;
 
         /* Tier 1 — line-ending translation (--map-out / --map-in). */
-        zt_eol_map   map_out;
-        zt_eol_map   map_in;
-        zt_eol_state eol_state_out;
-        zt_eol_state eol_state_in;
+        zt_eol_map     map_out;
+        zt_eol_map     map_in;
+        zt_eol_state   eol_state_out;
+        zt_eol_state   eol_state_in;
+
+        struct zt_can *can;      /**< --can, or NULL. See proto/can.c.       */
+        bool           can_view; /**< The list of IDs is open (Ctrl+A i).    */
     } proto;
 
     struct {

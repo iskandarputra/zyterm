@@ -29,7 +29,7 @@ complete -c zyterm -l autobaud -d 'find the baud rate'
 # Logging
 complete -c zyterm -s l -l log -d 'append to a log file' -r -F
 complete -c zyterm -l log-max-kb -d 'start a new log at N KB' -x
-complete -c zyterm -l log-format -d 'log format' -x -a 'text json raw'
+complete -c zyterm -l log-format -d 'log format' -x -a 'text json raw candump'
 complete -c zyterm -l tx-ts -d 'log sent lines too'
 complete -c zyterm -l mute-dbg -d 'hide <dbg> lines'
 complete -c zyterm -l mute-inf -d 'hide <inf> lines'
@@ -44,6 +44,7 @@ complete -c zyterm -l script-check -d 'check a script and exit' -r -F
 # Protocol
 complete -c zyterm -l frame -d 'frame decoder' -x -a 'raw cobs slip hdlc lenpfx'
 complete -c zyterm -l crc -d 'frame checksum' -x -a 'none ccitt ibm crc32'
+complete -c zyterm -l can -d 'CAN bus through an slcan adapter' -x -a '125k 250k 500k 1M 500k,tx 500k,canable'
 
 # Network
 complete -c zyterm -l http -d 'start the web view on a port' -x

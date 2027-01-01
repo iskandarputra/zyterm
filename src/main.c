@@ -148,7 +148,8 @@ static void usage(const char *a0) {
     help_row(fp, tty, "-l", "--log", "<file>", "append log with ms timestamps");
     help_cont(fp, tty, "Ctrl+A l toggles auto-named zyterm-YYYYMMDD-NNN.txt");
     help_row(fp, tty, NULL, "--log-max-kb", "<N>", "rotate to <file>.1 when it exceeds N KB");
-    help_row(fp, tty, NULL, "--log-format", "<text|json|raw>", "log encoding (default text)");
+    help_row(fp, tty, NULL, "--log-format", "<format>",
+             "text (default), json, raw, or candump with --can");
     help_row(fp, tty, NULL, "--tx-ts", "", "also log TX with \"-> \" prefix");
     help_row(fp, tty, NULL, "--mute-dbg", "", "hide <dbg> lines on screen (log keeps them)");
     help_row(fp, tty, NULL, "--mute-inf", "", "hide <inf> lines on screen (log keeps them)");
@@ -175,6 +176,10 @@ static void usage(const char *a0) {
     help_cont(fp, tty, "lenpfx = 16-bit little-endian length prefix");
     help_row(fp, tty, NULL, "--crc", "<mode>", "trailing CRC stripped + verified per frame");
     help_cont(fp, tty, "mode: none | ccitt (16) | ibm (16) | crc32");
+    help_row(fp, tty, NULL, "--can", "<rate>[,<opts>]",
+             "CAN through an slcan adapter, listening only");
+    help_cont(fp, tty, "rate: 10k to 1M. Ctrl+A i lists the IDs");
+    help_cont(fp, tty, "opts: tx (may send), canable, fd=2M, fd=5M");
     fputc('\n', fp);
 
     /* Advanced I/O */
@@ -343,6 +348,7 @@ static void ensure_stdin_fd(void) {
  * --attach / --diff / -h / -V / --profile-save early returns previously did
  * only partially, leaking the rest under embedded reuse (ZT-018, INVARIANTS §1). */
 static void cleanup_ctx(zt_ctx *c) {
+    can_free(c);
     scrollback_free(c);
     history_free(c);
     for (int i = 0; i < c->log.watch_count; i++)
@@ -436,6 +442,7 @@ int zyterm_main(int argc, char **argv) {
         OPT_DTR,
         OPT_RTS,
         OPT_RS485,
+        OPT_CAN,
         OPT_SCRIPT,
         OPT_SCRIPT_CHECK,
         OPT_TAKE,
@@ -500,6 +507,7 @@ int zyterm_main(int argc, char **argv) {
         {"dtr", required_argument, NULL, OPT_DTR},
         {"rts", required_argument, NULL, OPT_RTS},
         {"rs485", optional_argument, NULL, OPT_RS485},
+        {"can", required_argument, NULL, OPT_CAN},
         {"script", required_argument, NULL, OPT_SCRIPT},
         {"script-check", required_argument, NULL, OPT_SCRIPT_CHECK},
         {"take", no_argument, NULL, OPT_TAKE},
@@ -693,8 +701,10 @@ int zyterm_main(int argc, char **argv) {
                 c.log.format = ZT_LOG_JSON;
             else if (!strcmp(optarg, "raw"))
                 c.log.format = ZT_LOG_RAW;
+            else if (!strcmp(optarg, "candump"))
+                c.log.format = ZT_LOG_CANDUMP;
             else
-                zt_die("zyterm: --log-format must be text|json|raw");
+                zt_die("zyterm: --log-format must be text|json|raw|candump");
             break;
         }
         case OPT_FILTER:
@@ -729,6 +739,11 @@ int zyterm_main(int argc, char **argv) {
             c.net.session_name = strdup(optarg);
             break;
         case OPT_ATTACH: attach_name = optarg; break;
+        case OPT_CAN: {
+            const char *bad = can_setup(&c, optarg);
+            if (bad) zt_die("zyterm: --can: can't use \"%s\"", bad);
+            break;
+        }
         case OPT_SCRIPT: script_path = optarg; break;
         case OPT_SCRIPT_CHECK: {
             int rc = script_check(optarg);
@@ -832,6 +847,10 @@ int zyterm_main(int argc, char **argv) {
 
     if (send_path && receive_path) zt_die("zyterm: use either --send or --receive");
     bool transfer = send_path || receive_path;
+    if (c.proto.can && (transfer || c.proto.mode != ZT_FRAME_RAW || c.serial.baud == 0))
+        zt_die("zyterm: --can can't be combined with a transfer, --frame or --autobaud");
+    if (c.log.format == ZT_LOG_CANDUMP && !c.proto.can)
+        zt_die("zyterm: --log-format candump needs --can");
     if (transfer && dump_secs >= 0) zt_die("zyterm: --dump can't be combined with a transfer");
     if (transfer && script_path)
         zt_die(
@@ -1016,6 +1035,7 @@ int zyterm_main(int argc, char **argv) {
         if (c.ext.filter_cmd && filter_start(&c, c.ext.filter_cmd) != 0)
             zt_warn("zyterm: --filter: %s", strerror(errno));
     }
+    can_open(&c);
     /* The reader thread dups c.serial.fd; only start it once we hold a live
      * one. On a cold-start wait the reconnect loop starts it via
      * rx_thread_unpause() the moment the device appears. */
@@ -1068,6 +1088,7 @@ int zyterm_main(int argc, char **argv) {
     /* Close serial fd early — this unblocks the rx thread (if active)
      * so pthread_join in rx_thread_stop returns promptly. */
     if (c.serial.fd >= 0) {
+        can_close(&c);
         serial_restore_rs485(&c);
         close(c.serial.fd);
         c.serial.fd = -1;
@@ -1075,6 +1096,7 @@ int zyterm_main(int argc, char **argv) {
 
     /* ── stop subsystems ── */
     script_stop(&c, NULL);
+    can_free(&c);
     rx_thread_stop(&c);
     http_stop(&c);
     metrics_stop(&c);

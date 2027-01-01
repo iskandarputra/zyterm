@@ -249,6 +249,10 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         break;
     }
     case 'A': {
+        if (c->proto.can) {
+            set_flash(c, "not with --can");
+            break;
+        }
         /* Pause before close so the worker doesn't keep filling its
          * ring from the dup we're about to invalidate. autobaud_probe
          * unpauses on its own exit paths. */
@@ -415,8 +419,20 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
                   : c->log.format == ZT_LOG_RAW ? "raw"
                                                 : "text");
         break;
+    case 'i':
+        if (!c->proto.can) {
+            set_flash(c, "the list of CAN IDs needs --can");
+            break;
+        }
+        c->tui.dialog_page = 0;
+        draw_can_ids(c);
+        return;
     case 'F': /* NOTE: lowercase 'f' is already flow-control above.
                * Uppercase F cycles framing mode. */
+        if (c->proto.can) {
+            set_flash(c, "not with --can");
+            break;
+        }
         c->proto.mode = (c->proto.mode + 1) % ZT_FRAME__COUNT;
         framing_reset(c);
         set_flash(c, "frame mode: %s", framing_name(c->proto.mode));
@@ -557,6 +573,7 @@ static bool settings_handle_serial(zt_ctx *c, unsigned char k) {
         return true;
     case 'g':
     case 'G':
+        if (c->proto.can) return true;
         c->proto.mode = (c->proto.mode + 1) % ZT_FRAME__COUNT;
         framing_reset(c);
         return true;
@@ -1060,6 +1077,16 @@ static void handle_key(zt_ctx *c, const unsigned char *buf, size_t n) {
      * doesn't accidentally also trigger its normal action. Without
      * this, popup_active stays true → the main loop skips repaints →
      * the popup is stuck on screen. */
+    if (c->proto.can_view) {
+        if (dialog_page_key(c, buf, n)) {
+            draw_can_ids(c);
+            return;
+        }
+        c->proto.can_view   = false;
+        c->tui.popup_active = false;
+        apply_layout(c);
+        return;
+    }
     if (c->tui.keybind_visible) {
         if (dialog_page_key(c, buf, n)) {
             draw_keybind_popup(c);

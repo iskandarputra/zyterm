@@ -47,7 +47,9 @@ static size_t rx_normalise(zt_ctx *c, const unsigned char **buf, size_t n,
         n    = telnet_rx_filter(&c->serial.telnet_rx_st, tb, n);
         *buf = tb;
     }
-    if (n > 0 && c->proto.map_in != ZT_EOL_NONE) {
+    if (c->proto.can)
+        n = can_rx(c, *buf, n, buf);
+    else if (n > 0 && c->proto.map_in != ZT_EOL_NONE) {
         n    = eol_translate_in(c->proto.map_in, &c->proto.eol_state_in, *buf, n, eb,
                                 ZT_EOL_OUT_CAP(RX_SLICE));
         *buf = eb;
@@ -84,7 +86,7 @@ static void rx_ingest(zt_ctx *c, const unsigned char *buf, size_t n) {
             fullscreen_rx(c, p, k);
         else if (c->ext.filter_pid > 0)
             filter_feed(c, p, k);
-        else if (c->proto.mode != ZT_FRAME_RAW)
+        else if (c->proto.mode != ZT_FRAME_RAW && !c->proto.can)
             framing_feed(c, p, k);
         else
             render_rx(c, p, k);
@@ -214,6 +216,7 @@ void services_tick(zt_ctx *c) {
     if (c->net.session_fd >= 0) session_tick(c);
     if (c->ext.profile_inotify_fd > 0) profile_watch_tick(c);
     if (c->ext.hooks) hooks_reap(c);
+    can_tick(c);
     if (c->ext.script) {
         char was[sizeof c->ext.script_at];
         memcpy(was, c->ext.script_at, sizeof was);
@@ -244,6 +247,10 @@ static double paint_age_ms(const zt_ctx *c) {
 static void paint_if_due(zt_ctx *c) {
     /* The DTR/RTS dialog shows live input lines, so it follows them. */
     if (c->tui.lines_mode && c->tui.lines_drawn != c->serial.modem_lines) draw_lines_dialog(c);
+    if (c->proto.can_view && paint_age_ms(c) >= ZT_HUD_REFRESH_MS) {
+        draw_can_ids(c);
+        now(&c->core.t_last_paint);
+    }
     if (c->tui.popup_active || c->tui.full) return;
     double age = paint_age_ms(c);
     /* Clock and rates in the HUD must move even while events keep poll() from
@@ -279,9 +286,10 @@ static int loop_timeout_ms(const zt_ctx *c) {
         double left = FRAME_MS - paint_age_ms(c);
         ms          = left > 0 ? (int)left + 1 : 0;
     }
-    int due = profile_watch_due_ms(c), script = script_due_ms(c);
-    if (due >= 0 && due < ms) ms = due;
-    return script >= 0 && script < ms ? script : ms;
+    const int due[] = {profile_watch_due_ms(c), script_due_ms(c), can_due_ms(c)};
+    for (int i = 0; i < 3; i++)
+        if (due[i] >= 0 && due[i] < ms) ms = due[i];
+    return ms;
 }
 
 /* Two quiet lines at the top of a session: what we are attached to, and the keys
@@ -474,6 +482,9 @@ int run_dump(zt_ctx *c, int seconds) {
             if (rem <= 0) break;
             timeout_ms = (int)(rem * 1000.0) + 1;
         }
+        can_tick(c);
+        int can = can_due_ms(c);
+        if (can >= 0 && (timeout_ms < 0 || can < timeout_ms)) timeout_ms = can;
         if (scripted) { /* the capture ends with its script */
             script_tick(c);
             int due = script_due_ms(c);

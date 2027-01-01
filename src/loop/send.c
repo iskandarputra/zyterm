@@ -46,7 +46,7 @@
 static bool tx_preprocess(zt_ctx *c, const unsigned char **buf, size_t *n,
                           unsigned char **out_heap) {
     *out_heap     = NULL;
-    bool need_eol = (c->proto.map_out != ZT_EOL_NONE);
+    bool need_eol = (!c->proto.can && c->proto.map_out != ZT_EOL_NONE);
     bool need_tn  = c->serial.telnet;
     if (!need_eol && !need_tn) return true;
 
@@ -91,6 +91,7 @@ static bool tx_preprocess(zt_ctx *c, const unsigned char **buf, size_t *n,
 
 void trickle_send(zt_ctx *c, const unsigned char *buf, size_t n) {
     if (c->serial.fd < 0 || !n) return;
+    if (c->proto.can && can_tx(c, buf, n)) return;
 
     unsigned char *heap = NULL;
     if (!tx_preprocess(c, &buf, &n, &heap)) return;
@@ -131,6 +132,7 @@ out:
 
 void direct_send(zt_ctx *c, const unsigned char *buf, size_t n) {
     if (c->serial.fd < 0 || !n) return;
+    if (c->proto.can && can_tx(c, buf, n)) return;
 
     unsigned char *heap = NULL;
     if (!tx_preprocess(c, &buf, &n, &heap)) return;

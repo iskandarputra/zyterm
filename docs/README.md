@@ -127,6 +127,7 @@ always one of the kinds above in disguise.
 - [`getting-started.md`](guide/getting-started.md)
 - [`logging-and-capture.md`](guide/logging-and-capture.md)
 - [`automation.md`](guide/automation.md)
+- [can.md](guide/can.md) — reading and sending on a CAN bus through an slcan adapter.
 - [`recipes.md`](guide/recipes.md)
 - [`troubleshooting.md`](guide/troubleshooting.md)
 

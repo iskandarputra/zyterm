@@ -131,6 +131,10 @@ int xfer_run(zt_ctx *c, zt_xfer_proto proto, bool send, const char *path) {
         snprintf(c->xfer.err, sizeof c->xfer.err, "no device");
         return -1;
     }
+    if (c->proto.can) { /* would write to the adapter past can_tx() */
+        snprintf(c->xfer.err, sizeof c->xfer.err, "not with --can");
+        return -1;
+    }
     if (!c->serial.is_socket && c->serial.data_bits != 8) {
         snprintf(c->xfer.err, sizeof c->xfer.err, "file transfer needs 8 data bits");
         return -1;

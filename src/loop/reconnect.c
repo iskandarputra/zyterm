@@ -54,6 +54,7 @@ int reconnect_attempt(zt_ctx *c) {
     char why[160];
     (void)serial_apply_lines(c, why, sizeof why);
     if (why[0]) log_notice(c, "%s", why);
+    can_open(c);
     return 0;
 }
 

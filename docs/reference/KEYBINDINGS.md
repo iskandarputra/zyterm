@@ -41,6 +41,7 @@ called out explicitly.
 | `v` | Full-screen mode | For `vi`, `top`, menus. The device gets the whole window and every key. `Ctrl+A v` returns, `Ctrl+A Ctrl+A` sends one Ctrl+A, `Ctrl+A V` sends the window size, and any other command returns first. Strings such as clipboard and title codes stay blocked ([ADR-0011](../decisions/0011-full-screen-mode.md)). |
 | `V` | Send the window size | Types `stty rows R cols C` and Enter into the board's shell. Needed once after login, because a serial line does not carry the size. |
 | `z` | Run a script | Asks for the file (`Tab` completes). While one runs, `Ctrl+A z` stops it ([SCRIPTING.md](SCRIPTING.md)). |
+| `i` | CAN IDs | With `--can`: the latest data, time between frames and count for each ID, updated live. Space turns the page, any other key closes. |
 | `u` | Send a file | Asks for the path (`Tab` completes), then the protocol: `y` YMODEM, `x` XMODEM, `z` ZMODEM. `Esc` cancels at any point, also during the transfer. Other keys are ignored while it runs. |
 | `U` | Receive a file | The same. The path is a directory (`Enter` alone = the current one), or for XMODEM the new file's name. |
 | `a` | **Send literal `0x01` to the device** | `direct_send(0x01)` (`input.c:125`). This is how you transmit a Ctrl+A byte. **`a` is not autobaud.** |
