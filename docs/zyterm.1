@@ -55,6 +55,17 @@ both when a port is opened, so a board may see a short pulse first. RTS cannot b
 set while \fB\-\-flow r\fR or \fB\-\-rs485\fR controls it. \fBCtrl+A w\fR changes
 both while running.
 .TP
+.BI \-\-detach " name"
+Run in the background and open the session in this window. It survives the
+window; \fBCtrl+A d\fR leaves it, \fBCtrl+A q\fR ends it. With
+\fB\-\-headless\fR it starts without a window.
+.TP
+.BI \-\-attach " name"
+Open a running session here. With \fB\-\-take\fR also if another window has it.
+.TP
+.B \-\-sessions
+List running sessions.
+.TP
 .B \-\-fullscreen
 Let the device draw the whole screen, for programs such as
 .BR vi (1).

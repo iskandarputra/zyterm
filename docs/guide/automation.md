@@ -212,7 +212,31 @@ An ACTION is dispatched one of two ways (`fire_hook`, `src/ext/hooks.c:138`):
    zyterm does **not** wait on the child — it is reaped opportunistically by the main
    loop's `hooks_reap` (`src/ext/hooks.c:255`). Up to 32 outstanding children are tracked.
 
-### Environment passed to shell hooks
+### Sessions that outlive the window
+
+```sh
+zyterm --detach bench -l bench.log /dev/ttyUSB0   # start, and open it here
+# Ctrl+A d leaves it running, and so does closing the window or losing SSH
+zyterm --sessions                                 # what is running
+zyterm --attach bench                             # back, with the whole history
+zyterm --attach bench --take                      # also if another window has it
+```
+
+`Ctrl+A q` inside ends the session. Logging, hooks, the web view and reconnecting work all the time.
+
+Start one from a script or at boot with `--headless`; it returns as soon as the session runs:
+
+```sh
+zyterm --detach bench --headless -l /var/log/bench.log /dev/ttyUSB0
+```
+
+In a systemd unit that is `Type=forking`. To type something into a session from a script, pipe it:
+`printf 'reset\r' | zyterm --attach bench`; it keeps showing output until you stop it.
+
+If sessions end when you log out, the system is set to end your background processes
+(`KillUserProcesses=yes` in systemd). `loginctl enable-linger` allows them to stay.
+
+## Environment passed to shell hooks
 
 A shelled-out hook receives these variables (`run_shell_action`, `src/ext/hooks.c:92`):
 

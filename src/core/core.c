@@ -47,6 +47,7 @@ int                   zt_g_orig_stdin_fl = 0;
 bool                  zt_g_stdin_saved   = false;
 bool                  zt_g_ui_active     = false;
 bool                  zt_g_embedded      = false;
+bool                  zt_g_tty_stalled   = false;
 
 /* When zyterm runs embedded inside zy, fatal paths (zt_die / sig_crash)
  * must NOT call exit()/_exit() — that would terminate the host shell and
@@ -257,6 +258,7 @@ static void ob_write_stdout(const unsigned char *p, size_t n) {
         if (w == 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) return;
         struct pollfd pf = {.fd = STDOUT_FILENO, .events = POLLOUT};
         int           pr = poll(&pf, 1, OB_STALL_MS);
+        if (pr == 0) zt_g_tty_stalled = true;
         if (pr == 0 || (pr < 0 && errno != EINTR) || (pr < 0 && zt_g_quit)) return;
     }
 }

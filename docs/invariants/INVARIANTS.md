@@ -180,6 +180,12 @@ deadline or is non-blocking, and never depends on a remote peer or child coopera
   The one exception is stopping `sz`/`rz`: at most 3 s, then `SIGKILL`.
   - `where`: `xfer_wait` in `src/loop/xfer.c`, `io_wait` in `src/proto/xmodem.c`.
 
+- **A background session outlives its terminal** ([ADR-0012](../decisions/0012-background-sessions.md)).
+  Poll keys through `zt_keys_fd()`, never `STDIN_FILENO` directly, and report a lost terminal to
+  `keys_gone()`, never by setting `zt_g_quit`. The fork happens before any thread or child process
+  starts. Terminal writes are non-blocking there, and a viewer that stalls is dropped.
+  - `where`: `src/net/viewer.c`, `keys_gone` in `src/loop/runtime.c`, `zt_keys_fd` in `src/zt_ctx.h`.
+
 - **Work per tick is bounded.** Serial input is limited to `RX_TICK_BYTES` per iteration and filter
   output to 16 reads, so a fast source cannot starve stdin and repaints.
   - `where`: `src/loop/runtime.c`, `filter_drain` in `src/ext/filter.c`.
@@ -404,6 +410,16 @@ any local user under a loose umask. The bridge's auth model is recorded in
   - `where`: `session_path` / `session_peer_is_self` in `src/net/session.c`
     ([ZT-012](../tracking/KNOWN_ISSUES.md)); `metrics_start` / `metrics_peer_is_self` in
     `src/net/metrics.c` ([ZT-028](../tracking/KNOWN_ISSUES.md)).
+
+- **Terminals are passed only between processes of the same user.** A session checks the peer before it
+  reads a message, and `--attach` checks the session before it sends its terminal. Received
+  descriptors are close-on-exec, at most two, used only if both are terminals, and closed otherwise.
+  - `where`: `recv_fds` / `hello` / `ask_view` in `src/net/session.c`; checked by
+    `tests/integration/test_sessions.c`.
+
+- **A running session is never replaced.** `--detach` connects to an existing socket first and fails
+  if something answers.
+  - `where`: `session_detach` in `src/net/session.c`.
 
 - **A socket path never destroys a file.** Before binding, only a stale *socket* may be unlinked,
   and a path too long for `sun_path` is refused.

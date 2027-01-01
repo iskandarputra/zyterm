@@ -33,7 +33,7 @@ absent or marked deferred below is not a working feature.
 | Transports | ✅ | Local serial, `tcp://`, `telnet://` (`src/serial/transport.c`). |
 | HTTP / SSE / WS bridge | ✅ | `--http`, `--webroot`, `--http-cors` (`src/net/http.c`). See security caveats below. |
 | Prometheus metrics | ✅ | `--metrics <path>` UNIX socket (`src/net/metrics.c`). |
-| Detach / attach sessions | ✅ | `--detach <name>` / `--attach <name>` (`src/net/session.c`). |
+| Background sessions | ✅ | `--detach`, `--attach`, `--take`, `--sessions`, `--headless`, `Ctrl+A d` (`src/net/session.c`, `src/net/viewer.c`, [ADR-0012](../decisions/0012-background-sessions.md)). |
 | Output filter | ✅ | `--filter <cmd>` pipes RX through an external command (`src/ext/filter.c`). |
 | Event hooks | ✅ | `--on-match /RE/=CMD`, `--on-connect`, `--on-disconnect`; `send:` action injects TX (`src/ext/hooks.c`). |
 | Profiles | ✅ | `--profile` / `--profile-save`, persisted at `~/.config/zyterm/<name>.conf`, inotify hot-reload (`src/ext/profile.c`, `profile_watch.c`). |

@@ -76,6 +76,8 @@ void rx_deliver(zt_ctx *c, const unsigned char *buf, size_t n);
 void rx_reset_decoders(zt_ctx *c);
 /* Read stdin once if poll() reported it; EOF or a dead terminal requests quit. */
 void pump_stdin(zt_ctx *c, short revents);
+/** stdin ended: quit, or go on without a viewer in a background session. */
+void keys_gone(zt_ctx *c);
 /* Optional services (filter, HTTP, metrics, session, hot-reload): their fds for
  * the poll set, and the per-iteration work. */
 size_t services_poll_fds(const zt_ctx *c, struct pollfd *p, size_t cap);

@@ -42,6 +42,7 @@ Each record follows a fixed shape:
 | [0009](0009-device-rx-sgr-only-filter.md) | Device RX SGR-only filter, on by default | accepted | A bounded SGR-only parser lets device colour render by default; OSC/cursor/title still neutralized; `--no-sgr` restores deny-all. |
 | [0010](0010-theme-roles-no-autodetect.md) | Colours are roles; the theme is chosen, not detected | accepted | `dark`, `light` and `mono`, set by flag, profile or menu; `NO_COLOR` selects mono. |
 | [0011](0011-full-screen-mode.md) | Full-screen mode lends the terminal to the device | accepted | `Ctrl+A v`: zyterm stops drawing, an allow-list filter stays; no built-in terminal emulator. |
+| [0012](0012-background-sessions.md) | A session is a background process that borrows the terminal | accepted | `--detach` forks; `--attach` passes the terminal over the private socket and gets the whole interface. |
 
 ## Related
 

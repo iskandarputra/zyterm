@@ -52,6 +52,10 @@ int  search_scrollback(zt_ctx *c, int dir);
 /** Does @p line contain @p query? Case counts only if the query has a capital. */
 bool search_match(const char *line, const char *query);
 void draw_lines_dialog(zt_ctx *c);
+/** Take over the terminal on fds 0 and 1: raw keys, own screen, mouse, layout. */
+void ui_open(zt_ctx *c);
+/** Forget every open dialog and prompt, without drawing. */
+void ui_close_dialogs(zt_ctx *c);
 /* tui/fullscreen.c: the device draws on the operator's terminal (ADR-0011). */
 void fullscreen_enter(zt_ctx *c);
 void fullscreen_leave(zt_ctx *c);

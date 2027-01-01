@@ -200,9 +200,12 @@ static void usage(const char *a0) {
     /* Sessions / integration */
     fprintf(fp, "%sSESSIONS & INTEGRATION%s\n", HEAD, RST);
     help_row(fp, tty, NULL, "--detach", "<name>",
-             "expose session on an AF_UNIX socket for attach");
+             "run in the background and open it here; it survives this window");
+    help_row(fp, tty, NULL, "--headless", NULL, "with --detach: start without opening it");
     help_row(fp, tty, NULL, "--attach", "<name>",
-             "attach to a detached session (read-write tty)");
+             "open a running session in this window (Ctrl+A d leaves it)");
+    help_row(fp, tty, NULL, "--take", NULL, "with --attach: take it from another window");
+    help_row(fp, tty, NULL, "--sessions", NULL, "list running sessions");
     help_row(fp, tty, NULL, "--filter", "<cmd>",
              "pipe RX through `sh -c <cmd>` before display");
     help_cont(fp, tty, "e.g. --filter 'grep -v noise'");
@@ -430,6 +433,9 @@ int zyterm_main(int argc, char **argv) {
         OPT_DTR,
         OPT_RTS,
         OPT_RS485,
+        OPT_TAKE,
+        OPT_HEADLESS,
+        OPT_SESSIONS,
         OPT_SEND,
         OPT_FULLSCREEN,
         OPT_RECEIVE,
@@ -489,6 +495,9 @@ int zyterm_main(int argc, char **argv) {
         {"dtr", required_argument, NULL, OPT_DTR},
         {"rts", required_argument, NULL, OPT_RTS},
         {"rs485", optional_argument, NULL, OPT_RS485},
+        {"take", no_argument, NULL, OPT_TAKE},
+        {"headless", no_argument, NULL, OPT_HEADLESS},
+        {"sessions", no_argument, NULL, OPT_SESSIONS},
         {"send", required_argument, NULL, OPT_SEND},
         {"fullscreen", no_argument, NULL, OPT_FULLSCREEN},
         {"receive", required_argument, NULL, OPT_RECEIVE},
@@ -539,7 +548,9 @@ int zyterm_main(int argc, char **argv) {
 
     const char   *log_path          = NULL;
     const char   *profile_save_name = NULL;
-    int           dump_secs         = -1;
+    const char   *attach_name       = NULL;
+    bool          attach_take = false, headless = false;
+    int           dump_secs = -1;
     const char   *send_path = NULL, *receive_path = NULL;
     zt_xfer_proto xfer_proto = ZT_XFER_YMODEM;
     int           opt;
@@ -709,8 +720,11 @@ int zyterm_main(int argc, char **argv) {
             free(c.net.session_name);
             c.net.session_name = strdup(optarg);
             break;
-        case OPT_ATTACH: {
-            int rc = session_attach(optarg);
+        case OPT_ATTACH: attach_name = optarg; break;
+        case OPT_TAKE: attach_take = true; break;
+        case OPT_HEADLESS: headless = true; break;
+        case OPT_SESSIONS: {
+            int rc = session_list();
             cleanup_ctx(&c);
             return rc;
         }
@@ -791,6 +805,13 @@ int zyterm_main(int argc, char **argv) {
             return 2;
         }
     }
+
+    if (attach_name) {
+        int rc = session_attach(attach_name, attach_take);
+        cleanup_ctx(&c);
+        return rc == 0 ? 0 : 1;
+    }
+    if (headless && !c.net.session_name) zt_die("zyterm: --headless needs --detach NAME");
 
     if (send_path && receive_path) zt_die("zyterm: use either --send or --receive");
     bool transfer = send_path || receive_path;
@@ -939,6 +960,29 @@ int zyterm_main(int argc, char **argv) {
                     "--detach and --threaded");
         c.serial.spsc_enabled = false;
     } else {
+        if (c.net.session_name) {
+            bool bg = !zt_g_embedded;
+            if (bg && (!isatty(STDIN_FILENO) || !isatty(STDOUT_FILENO))) headless = true;
+            c.net.background = bg;
+            if (session_detach(&c, c.net.session_name) != 0) {
+                if (bg)
+                    zt_die("zyterm: --detach %s: %s", c.net.session_name,
+                           errno == EADDRINUSE ? "this session is already running"
+                                               : strerror(errno));
+                zt_warn("zyterm: --detach %s: %s", c.net.session_name, strerror(errno));
+            }
+            /* Before any thread or child process exists: those would stay behind
+             * in the foreground process. */
+            int rc = 0, split = bg ? session_background(&c, headless, &rc) : 0;
+            if (split < 0) zt_die("zyterm: --detach: %s", strerror(errno));
+            if (split > 0) {
+                if (c.serial.fd >= 0) close(c.serial.fd);
+                if (c.log.fd >= 0) close(c.log.fd);
+                close(c.net.session_fd); /* the session still listens on its copy */
+                cleanup_ctx(&c);
+                return rc;
+            }
+        }
         /* A service the user asked for that can't start must not fail silently. */
         if (c.net.http_port > 0 && http_start(&c, c.net.http_port) != 0)
             zt_warn("zyterm: --http %d: %s", c.net.http_port, strerror(errno));
@@ -946,8 +990,6 @@ int zyterm_main(int argc, char **argv) {
             zt_warn("zyterm: --metrics %s: %s", c.net.metrics_path, strerror(errno));
         if (c.ext.filter_cmd && filter_start(&c, c.ext.filter_cmd) != 0)
             zt_warn("zyterm: --filter: %s", strerror(errno));
-        if (c.net.session_name && session_detach(&c, c.net.session_name) != 0)
-            zt_warn("zyterm: --detach %s: %s", c.net.session_name, strerror(errno));
     }
     /* The reader thread dups c.serial.fd; only start it once we hold a live
      * one. On a cold-start wait the reconnect loop starts it via

@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--dtr`, `--rts` and `Ctrl+A w` set or pulse the DTR and RTS lines. The choice survives a reconnect.
 - `--rs485` turns on the kernel's RS-485 mode and names any option the driver ignores. Not yet tried
   on real hardware.
+- `--attach` opens the whole interface with its history, `--take` moves it from another window,
+  `--sessions` lists what runs, `--headless` starts a session without a window, `Ctrl+A d` detaches.
 - Full-screen mode (`Ctrl+A v`, `--fullscreen`) for `vi`, `top` and menus on the board. `Ctrl+A V`
   sends the window size. Clipboard, title and window codes stay blocked (ADR-0011).
 - Sending and receiving files: `Ctrl+A u` and `Ctrl+A U`, or `--send`, `--receive` and `--protocol`.
@@ -23,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `NO_COLOR` selects `mono` (ADR-0010).
 
 ### Changed
+- **`--detach NAME` now runs in the background** (ADR-0012). Closing the window or losing SSH no longer
+  ends the session; `Ctrl+A q` does. A name that is in use is refused. Embedded use is unchanged.
 - New status bar: no background fill, one accent colour, and amber or red only when something
   needs attention. It shows the short device name, line format, a live sparkline and the rate. On a
   narrow terminal the least important items are left out.

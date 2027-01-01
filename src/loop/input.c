@@ -226,6 +226,13 @@ void handle_cmd_key(zt_ctx *c, unsigned char k) {
         apply_layout(c); /* wipes the command menu */
         fullscreen_enter(c);
         return;
+    case 'd':
+        if (c->net.background) {
+            session_viewer_drop(c, 'D');
+            return;
+        }
+        set_flash(c, "start with --detach NAME to leave a session running");
+        break;
     case 'V': send_window_size(c); break;
     case 'u': xfer_prompt(c, true); return;
     case 'U': xfer_prompt(c, false); return;

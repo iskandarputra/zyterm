@@ -51,8 +51,11 @@ complete -c zyterm -l http-token -d 'require a token to send' -x
 complete -c zyterm -l metrics -d 'Prometheus socket path' -r -F
 
 # Sessions and automation
-complete -c zyterm -l detach -d 'share the session under a name' -x
-complete -c zyterm -l attach -d 'join a session' -x
+complete -c zyterm -l detach -d 'run the session in the background' -x
+complete -c zyterm -l headless -d 'with --detach: do not open it'
+complete -c zyterm -l attach -d 'open a running session' -x
+complete -c zyterm -l take -d 'with --attach: take it from another window'
+complete -c zyterm -l sessions -d 'list running sessions'
 complete -c zyterm -l filter -d 'pipe output through a command' -x
 complete -c zyterm -l profile -d 'load a profile' -x
 complete -c zyterm -l profile-save -d 'save the options as a profile' -x
