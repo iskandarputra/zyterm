@@ -64,9 +64,8 @@ map_in = none
 
 ### Recognized keys
 
-The loader (`src/ext/profile.c:78`) understands exactly these keys; anything else in the
-file is ignored on load (and dropped on the next save — the round-trip is not loss-less
-for unknown keys):
+zyterm understands these keys. Others are ignored, and a save keeps them, like your comments, at the
+top of the file:
 
 | Key          | Values                                  | Maps to            |
 |--------------|-----------------------------------------|--------------------|
@@ -79,9 +78,22 @@ for unknown keys):
 | `osc52`      | `true` / `false`                         | `--osc52`          |
 | `frame`      | `raw`/`cobs`/`slip`/`hdlc`/`lenpfx`      | `--frame`          |
 | `crc`        | `none`/`ccitt`/`ibm`/`crc32`             | `--crc`            |
-| `log_format` | `text`/`json`/`raw`                      | `--log-format`     |
+| `flow`       | `none`/`rtscts`/`xonxoff`                | `--flow`           |
+| `log_format` | `text`/`json`/`raw`/`candump`            | `--log-format`     |
 | `map_out`    | `none`/`cr`/`lf`/`crlf`/`cr-crlf`/`lf-crlf` | `--map-out`     |
 | `map_in`     | same as `map_out`                       | `--map-in`         |
+| `theme`      | `dark`/`light`/`mono`                    | `--theme`          |
+| `echo`       | `true` / `false`                         | `--echo`           |
+| `hex`        | `true` / `false`                         | `--hex`            |
+| `timestamps` | `true` / `false`                         | `--ts`             |
+| `tx_timestamps` | `true` / `false`                      | `--tx-ts`          |
+| `level_colors` | `true` / `false`                       | `--no-color`       |
+| `device_colors` | `true` / `false`                      | `--no-sgr`         |
+| `hide_dbg`, `hide_inf` | `true` / `false`               | `--mute-dbg`, `--mute-inf` |
+| `mouse`      | `true` / `false`                         | `Ctrl+A m`         |
+| `watch_beep` | `true` / `false`                         | `--watch-beep`     |
+| `watch`      | a regex, may be repeated                 | `--watch`          |
+| `macro1` … `macro12` | text                             | `--macro`          |
 
 Lines beginning with `#` or `;` are comments.
 
@@ -91,10 +103,37 @@ Lines beginning with `#` or `;` are comments.
 zyterm --profile myboard /dev/ttyUSB0
 ```
 
-Flags on the command line and the profile compose by order: `--profile` applies the
-file's values at the point it appears, so a later explicit flag overrides the profile,
-and an earlier one is overridden by it. A positional device on the command line always
-wins over the profile's `device` key if it comes after `--profile`.
+A flag on the command line wins over the profile, wherever it stands. `--watch` adds to the profile's
+patterns. A device on the command line wins over the profile's `device` key.
+
+### Settings that come back
+
+You don't need a profile for the usual case, one board on one adapter:
+
+1. Connect and set things up in `Ctrl+A o`.
+2. Press `s` there. That saves the settings for this adapter.
+3. Next time you connect to it, they load by themselves. The status bar names the file, and so
+   does page 1 of the settings menu.
+
+The file is `~/.config/zyterm/devices/<id>.conf`, with the same keys as a profile. An adapter is known by
+its USB vendor, product and serial number, so it can move to another socket or another `ttyUSB` number.
+Many cheap adapters, such as the CH340, have no serial number. Those are known by the USB socket they
+are plugged into, and zyterm says so when you save. Some makers give every adapter the same serial
+number (often `0001`); those share one file.
+
+Theme and clipboard are saved there only if you changed them while connected. For settings you want on
+every port, write `~/.config/zyterm/config.conf`:
+
+```ini
+theme = light
+timestamps = true
+```
+
+The order is `config.conf`, then the adapter's file or `--profile`, then flags; the last one wins. Saved
+settings also apply to `--dump` and transfers. `--no-config` skips both files, which is what you want in a
+script that must behave the same on every computer. To forget an adapter, delete its file.
+
+With `--profile`, the adapter's file is not used, and `s` saves in the profile.
 
 ### Hot-reload
 
@@ -114,12 +153,6 @@ A few details worth knowing (on macOS the file is checked twice a second instead
   serial-line settings are loaded into memory but do not reach the live serial fd until
   you reconnect** (`Ctrl+A r`, or a hang-up if `--reconnect` is on). zyterm prints a
   notice reminding you of this (`src/ext/profile_watch.c:146`).
-
-> **Note:** editing a `device =` key in a watched profile while connected is currently
-> unsafe — the reload path can free a non-heap device string. See
-> [ZT-001](../tracking/issues/ZT-001-profile-load-frees-argv-device.md)
-> ([INVARIANTS §1](../invariants/INVARIANTS.md)). Prefer reconnecting manually after a
-> device change rather than relying on hot-reload for that key.
 
 ---
 

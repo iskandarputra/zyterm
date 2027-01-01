@@ -690,6 +690,13 @@ void handle_settings_key(zt_ctx *c, const unsigned char *buf, size_t n) {
         return;
     }
 
+    if (n == 1 && (buf[0] == 's' || buf[0] == 'S')) {
+        settings_save(c);
+        draw_hud(c); /* says how it went, above the menu */
+        draw_settings_page(c);
+        return;
+    }
+
     /* Per-page key handling */
     if (n == 1) {
         unsigned char k        = buf[0];

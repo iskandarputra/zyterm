@@ -212,6 +212,7 @@ Logs are real files on disk — see [logging-and-capture.md](logging-and-capture
 But your **command history and bookmarks live in memory only** and are gone when
 you quit. There is no `~/.zyterm_history` or bookmarks file; the rationale is
 recorded in [decisions/0006-in-memory-history-and-bookmarks.md](../decisions/0006-in-memory-history-and-bookmarks.md).
-Connection settings, by contrast, *can* be persisted — save them with
+Connection settings, by contrast, *can* be persisted. Press `s` in the settings menu (`Ctrl+A o`)
+and they load by themselves the next time you use this adapter. Or save a named set with
 `--profile-save <name>` (written to `~/.config/zyterm/<name>.conf`) and reload
 with `--profile <name>`, covered in [automation.md](automation.md).

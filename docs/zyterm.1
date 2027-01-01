@@ -111,6 +111,9 @@ Turn on the kernel's RS-485 mode. \fIopts\fR is a comma-separated list of
 \fBdelay\-before=\fIms\fR and \fBdelay\-after=\fIms\fR. Needs driver support;
 options the driver ignores are named.
 .TP
+.B \-\-no\-config
+Ignore config.conf and the settings saved for this port.
+.TP
 .B \-\-list
 Print the serial ports of this computer, one per line, and exit: path, USB id,
 product, maker and serial number, separated by tabs.
@@ -211,6 +214,14 @@ Send LF as CRLF (Windows-style firmware shells):
 .B zyterm \-\-map\-out crlf /dev/ttyACM0
 .RE
 .SH FILES
+.TP
+.I ~/.config/zyterm/config.conf
+Settings for every port.
+.TP
+.I ~/.config/zyterm/devices/<id>.conf
+Settings saved for one adapter with \fBCtrl+A o\fR, then \fBs\fR. They load by
+themselves. The order is config.conf, this file or the profile, then flags; the
+last one wins.
 .TP
 .I ~/.config/zyterm/<name>.conf
 Profiles loaded by \fB\-\-profile\fR and written by \fB\-\-profile\-save\fR

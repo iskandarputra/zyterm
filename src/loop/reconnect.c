@@ -60,6 +60,9 @@ int reconnect_attempt(zt_ctx *c) {
      * up; without these hints the device path is held fixed. */
     (void)port_rediscover(c);
 
+    /* Started without the adapter: only now can it be recognised. */
+    if (c->tui.never_connected) (void)settings_load(c);
+
     /* A socket connects on a helper thread: a name lookup can take many seconds
      * (ZT-079). Until it is done this fails with EINPROGRESS. */
     int fd = c->serial.is_socket
@@ -244,7 +247,8 @@ void run_reconnect_loop(zt_ctx *c) {
              * when they're ready. */
             apply_layout(c);
             if (c->tui.never_connected)
-                set_flash(c, "\xe2\x9c\x93 connected to %s", c->serial.device);
+                set_flash(c, "\xe2\x9c\x93 connected to %s%s", c->serial.device,
+                          c->ext.settings_file[0] ? " with your saved settings" : "");
             else
                 set_flash(c, "\xe2\x9c\x93 reconnected");
             c->tui.never_connected = false;

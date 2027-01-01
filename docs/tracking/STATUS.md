@@ -43,6 +43,7 @@ absent or marked deferred below is not a working feature.
 | AUR, Debian | 🟡 | Recipes in `packaging/` build in CI. Publishing needs the maintainer: [RELEASE.md](../ops/RELEASE.md#package-channels). |
 | Output filter | ✅ | `--filter <cmd>` pipes RX through an external command (`src/ext/filter.c`). |
 | Event hooks | ✅ | `--on-match /RE/=CMD`, `--on-connect`, `--on-disconnect`; `send:` action injects TX (`src/ext/hooks.c`). |
+| Saved settings | ✅ | Per adapter (`devices/<id>.conf`) and for every port (`config.conf`), loaded by themselves (`src/ext/profile.c`). |
 | Profiles | ✅ | `--profile` / `--profile-save`, persisted at `~/.config/zyterm/<name>.conf`, inotify hot-reload (`src/ext/profile.c`, `profile_watch.c`). |
 | Recording (asciinema) | ✅ | `--rec <file>` cast capture (`src/log/record_cast.c`). |
 | Replay | ✅ | `--replay <file>` / `--replay-speed <x>`. |

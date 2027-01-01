@@ -171,6 +171,13 @@ Line-ending `<mode>` for `--map-out` / `--map-in`: `none \| cr \| lf \| crlf \| 
 | `--profile` | `<name>` | — | Load `~/.config/zyterm/<name>.conf` at startup (its `device` is used when no device is given), then watch it for edits (Linux inotify) and hot-reload (`src/main.c:601`, `:753`). |
 | `--profile-save` | `<name>` | — | Snapshot the current CLI-supplied settings to that profile and **exit** before opening the device (`src/main.c:605`, `:673`). See [modes](#exit--non-interactive-modes). |
 
+| `--no-config` | — | — | Don't load `config.conf` or the settings saved for this port. A `--profile` still loads. |
+
+Files and flags apply in this order, and the last one wins: `~/.config/zyterm/config.conf`, then the
+settings saved for the port (`~/.config/zyterm/devices/`) or the `--profile`, then command-line flags.
+`--watch` adds to the patterns of a file. See
+[Settings that come back](../guide/automation.md#settings-that-come-back).
+
 Profiles are persisted at `~/.config/zyterm/<name>.conf` — not `~/.zyterm/profiles`. Background:
 [ADR-0006](../decisions/0006-in-memory-history-and-bookmarks.md).
 

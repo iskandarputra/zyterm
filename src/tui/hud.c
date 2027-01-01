@@ -110,7 +110,7 @@ typedef struct {
     bool        right;
 } hud_item;
 
-enum { P_DEVICE = 1, P_ALERT, P_LINE, P_RATE, P_SPARK, P_MODE, P_UPTIME, P_TOTALS };
+enum { P_DEVICE = 1, P_ALERT, P_LINE, P_RATE, P_SPARK, P_MODE, P_UPTIME, P_FILE, P_TOTALS };
 
 #define HUD_MAX   20
 #define HUD_SPARK 16 /* samples shown, newest last (0.25 s each) */
@@ -262,6 +262,9 @@ void draw_hud(zt_ctx *c) {
     fmt_bytes(c->core.tx_bytes, num2, sizeof num2);
     hud_add(v, &n, P_TOTALS, false, ZT_ROLE_MUTED, "\xe2\x86\x93%s  \xe2\x86\x91%s  %llu lines",
             num, num2, (unsigned long long)c->core.rx_lines);
+
+    if (c->ext.settings_file[0])
+        hud_add(v, &n, P_FILE, false, ZT_ROLE_MUTED, "%s", c->ext.settings_file);
 
     /* ── right: messages, then states that need attention, then modes ── */
     if (c->tui.flash[0] &&

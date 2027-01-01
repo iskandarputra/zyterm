@@ -69,6 +69,19 @@ int script_check(const char *path);
 /* ── ext/profile.c ─────────────────────────────────────────────────────── */
 int profile_load(zt_ctx *c, const char *name);
 int profile_save(zt_ctx *c, const char *name);
+/** A flag set this key: no file may change it, now or on a reload. */
+void profile_fix_key(zt_ctx *c, const char *key);
+
+/** ~/.config/zyterm/config.conf, for every port. Missing is fine. */
+void settings_load_defaults(zt_ctx *c);
+/** The file name (without ".conf") for the adapter behind @p device; @p by_socket:
+ *  it has no serial number and is known by where it is plugged in. False when the
+ *  port can't be recognised next time. */
+bool settings_id(const char *device, char *out, size_t cap, bool *by_socket);
+/** Load what was saved for the current port; true if there was something. */
+bool settings_load(zt_ctx *c);
+/** Save for the current port, or in the --profile in use. Says how it went. */
+void settings_save(zt_ctx *c);
 /** Resolve a profile name to its on-disk path
  *  ("$XDG_CONFIG_HOME/zyterm/<name>.conf" or
  *  "$HOME/.config/zyterm/<name>.conf"). Out-buffer must be >= PATH_MAX. */

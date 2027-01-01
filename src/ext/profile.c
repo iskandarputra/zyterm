@@ -21,10 +21,17 @@
  *   map_in       = none|cr|lf|crlf|cr_crlf|lf_crlf
  *   theme        = dark|light|mono
  *   watch_beep   = true|false
+ *   echo, hex, timestamps, level_colors, device_colors, hide_dbg, hide_inf,
+ *   mouse, tx_timestamps = true|false (the settings menu)
  *   watch        = <regex>          (repeatable, up to ZT_WATCH_MAX)
  *   macro<n>     = <string>         (n = 1..12, e.g. `macro1 = AT+RST\r`)
  *
- * Unknown keys are ignored on load; save rewrites the full known set.
+ * Unknown keys are ignored on load. Saving rewrites the known ones and keeps the
+ * others, and comments, at the top.
+ *
+ * Two files load without being asked for (not with --no-config): `config.conf` for
+ * every port, and `devices/<id>.conf` for the adapter it was saved for. Order, the
+ * last one wins: config.conf, then the adapter's file or --profile, then flags.
  *
  * @author  Iskandar Putra (www.iskandarputra.com)
  * @copyright Copyright (c) 2026 Iskandar Putra. All rights reserved.
@@ -102,15 +109,59 @@ static int name_index(const char *const *names, int n, const char *v) {
     return 0;
 }
 
-int profile_load(zt_ctx *c, const char *name) {
-    if (!c || !name) return -1;
+/* Every key a file may hold. Its place here is its bit in ctx.ext.fixed_keys. */
+static const char *const kKeys[] = {
+    "device",       "baud",          "data_bits",  "parity",   "stop_bits",  "flow",
+    "reconnect",    "osc52",         "frame",      "crc",      "log_format", "map_out",
+    "map_in",       "theme",         "watch_beep", "echo",     "hex",        "timestamps",
+    "level_colors", "device_colors", "hide_dbg",   "hide_inf", "mouse",      "tx_timestamps"};
+enum { BIT_DEVICE = 0, BIT_WATCH = 40, BIT_MACRO1 = 41 };
+
+static int key_bit(const char *k) {
+    for (size_t i = 0; i < sizeof kKeys / sizeof kKeys[0]; i++)
+        if (!strcmp(kKeys[i], k)) return (int)i;
+    if (!strcmp(k, "watch")) return BIT_WATCH;
+    if (!strncmp(k, "macro", 5) && isdigit((unsigned char)k[5])) {
+        int n = atoi(k + 5);
+        if (n >= 1 && n <= ZT_MACRO_COUNT) return BIT_MACRO1 + n - 1;
+    }
+    return -1;
+}
+
+void profile_fix_key(zt_ctx *c, const char *key) {
+    int bit = key_bit(key);
+    if (bit >= 0) c->ext.fixed_keys |= 1ull << bit;
+}
+
+static void add_watch(zt_ctx *c, const char *re) {
+    for (int i = 0; i < c->log.watch_count; i++)
+        if (c->log.watch[i] && !strcmp(c->log.watch[i], re)) return;
+    if (*re && c->log.watch_count < ZT_WATCH_MAX)
+        c->log.watch[c->log.watch_count++] = strdup(re);
+}
+
+static void set_hex(zt_ctx *c, bool on) {
+    if (on == c->log.hex_mode) return;
+    if (on) {
+        if (c->log.line_len) flush_line(c);
+        c->log.hex_col     = 0;
+        c->log.hex_row_len = 0;
+        c->log.hex_offset  = 0;
+    } else
+        hex_flush_row(c);
+    c->log.hex_mode = on;
+}
+
+/* Apply a file. What a command-line flag set stays, and so does anything in
+ * @p skip (bits of kKeys). */
+static int load_file(zt_ctx *c, const char *name, unsigned long long skip) {
     char path[PATH_MAX];
     profile_path(name, path, sizeof path);
     FILE *fp = fopen(path, "r");
     if (!fp) return -1;
     /* Watches are repeatable, so the first `watch =` line of a load pass clears
-     * any existing set before appending — otherwise a profile-watch re-load
-     * (or a second profile_load) would accumulate duplicates. */
+     * the set of an earlier file (not --watch) before appending — otherwise a profile-watch
+     * re-load (or a second profile_load) would accumulate duplicates. */
     bool watch_cleared = false;
     char line[512];
     while (fgets(line, sizeof line, fp)) {
@@ -120,7 +171,10 @@ int profile_load(zt_ctx *c, const char *name) {
         if (!eq) continue;
         *eq     = 0;
         char *k = trim(p), *v = trim(eq + 1);
-        if (!strcmp(k, "device")) {
+        int   bit = key_bit(k);
+        bool  on  = !strcmp(v, "true");
+        if (bit < 0 || ((skip | c->ext.fixed_keys) >> bit & 1)) continue;
+        if (bit == BIT_DEVICE) {
             free((void *)c->serial.device);
             c->serial.device = strdup(v);
         } else if (!strcmp(k, "baud")) {
@@ -160,30 +214,140 @@ int profile_load(zt_ctx *c, const char *name) {
             c->log.watch_beep = !strcmp(v, "true");
         } else if (!strcmp(k, "watch")) {
             if (!watch_cleared) {
-                for (int i = 0; i < c->log.watch_count; i++) {
-                    free(c->log.watch[i]);
-                    c->log.watch[i] = NULL;
+                while (c->log.watch_count > c->ext.cli_watches) {
+                    free(c->log.watch[--c->log.watch_count]);
+                    c->log.watch[c->log.watch_count] = NULL;
                 }
-                c->log.watch_count = 0;
-                watch_cleared      = true;
+                watch_cleared = true;
             }
-            if (*v && c->log.watch_count < ZT_WATCH_MAX)
-                c->log.watch[c->log.watch_count++] = strdup(v);
-        } else if (!strncmp(k, "macro", 5) && isdigit((unsigned char)k[5])) {
-            int n = atoi(k + 5);
-            if (n >= 1 && n <= ZT_MACRO_COUNT) {
-                free(c->ext.macros[n - 1]);
-                c->ext.macros[n - 1] = strdup(v);
-            }
-        }
+            add_watch(c, v);
+        } else if (bit >= BIT_MACRO1) {
+            free(c->ext.macros[bit - BIT_MACRO1]);
+            c->ext.macros[bit - BIT_MACRO1] = strdup(v);
+        } else if (!strcmp(k, "echo"))
+            c->proto.local_echo = on;
+        else if (!strcmp(k, "hex"))
+            set_hex(c, on);
+        else if (!strcmp(k, "timestamps"))
+            c->proto.show_ts = on;
+        else if (!strcmp(k, "level_colors"))
+            c->proto.color_on = on;
+        else if (!strcmp(k, "device_colors"))
+            c->proto.sgr_passthrough = on;
+        else if (!strcmp(k, "hide_dbg"))
+            c->log.mute_dbg = on;
+        else if (!strcmp(k, "hide_inf"))
+            c->log.mute_inf = on;
+        else if (!strcmp(k, "tx_timestamps"))
+            c->proto.tx_ts = on;
+        else if (!strcmp(k, "mouse") && !zt_g_ui_active) /* the terminal is told once */
+            c->tui.mouse_tracking = on;
     }
     fclose(fp);
+    return 0;
+}
+
+int profile_load(zt_ctx *c, const char *name) {
+    if (!c || !name || load_file(c, name, 0) != 0) return -1;
     log_notice(c, "profile loaded: %s", name);
     return 0;
 }
 
-int profile_save(zt_ctx *c, const char *name) {
-    if (!c || !name) return -1;
+/* ── settings that come back by themselves ────────────────────────────── */
+
+/* A file loaded without being asked for must not stop zyterm from starting. */
+static int load_unasked(zt_ctx *c, const char *name) {
+    if (load_file(c, name, 1ull << BIT_DEVICE) != 0) return -1;
+    if (c->log.format == ZT_LOG_CANDUMP && !c->proto.can) c->log.format = ZT_LOG_TEXT;
+    return 0;
+}
+
+void settings_load_defaults(zt_ctx *c) {
+    (void)load_unasked(c, "config");
+}
+
+/* The text names a file. It may come from a device, so nothing that could lead to
+ * another folder gets through. */
+static void append_clean(char *out, size_t cap, const char *s) {
+    size_t n = strlen(out);
+    for (; *s && n + 1 < cap; s++)
+        out[n++] = isalnum((unsigned char)*s) || *s == '.' || *s == '_' ? *s : '-';
+    out[n] = '\0';
+}
+
+bool settings_id(const char *device, char *out, size_t cap, bool *by_socket) {
+    *by_socket = false;
+    out[0]     = '\0';
+    if (!device || cap < 192 || strlen(device) >= 160) return false;
+    if (transport_is_url(device)) {
+        append_clean(out, cap, device);
+        return true;
+    }
+    zt_port p;
+    port_describe(device, &p);
+    if (p.vid) {
+        *by_socket = !p.serial[0];
+        snprintf(out, cap, "%04x-%04x-%s", p.vid, p.pid, *by_socket ? "at-" : "");
+        append_clean(out, cap, *by_socket ? p.socket : p.serial);
+        size_t n = strlen(out);
+        if (p.iface > 0) snprintf(out + n, cap - n, "-if%d", p.iface);
+        return true;
+    }
+    /* A fixed name stands for a fixed port. Numbers that are given out again do not:
+     * USB adapters we know nothing about, and pseudo-terminals. */
+    if (strncmp(device, "/dev/", 5) != 0 || strchr(device + 5, '/')) return false;
+    const char *name = device + 5;
+    if (!*name || *name == '.' || !strncmp(name, "ttyUSB", 6) || !strncmp(name, "ttyACM", 6) ||
+        access(device, F_OK) != 0)
+        return false;
+#if defined(__APPLE__)
+    if (!strncmp(name, "ttys", 4)) return false;
+#endif
+    append_clean(out, cap, name);
+    return true;
+}
+
+bool settings_load(zt_ctx *c) {
+    char id[192], name[208];
+    bool by_socket;
+    if (!c->ext.settings_auto || c->ext.settings_file[0]) return false;
+    if (!settings_id(c->serial.device, id, sizeof id, &by_socket)) return false;
+    snprintf(name, sizeof name, "devices/%s", id);
+    if (load_unasked(c, name) != 0) return false;
+    snprintf(c->ext.settings_file, sizeof c->ext.settings_file, "%s.conf", id);
+    return true;
+}
+
+/* Comments, and keys this version doesn't know, outlive a save. */
+static void copy_unknown(FILE *out, const char *path, bool keep_device) {
+    FILE *in = fopen(path, "r");
+    if (!in) return;
+    char  *line = NULL;
+    size_t cap  = 0;
+    while (getline(&line, &cap, in) > 0) {
+        char  *p    = trim(line);
+        size_t word = strcspn(p, " \t=");
+        bool   keep = *p == '#' || *p == ';';
+        if (!strncmp(p, "# zyterm profile: ", 18)) keep = false;
+        if (*p && !keep && strchr(p, '=')) {
+            char key[32] = "";
+            if (word < sizeof key) memcpy(key, p, word);
+            int bit = key_bit(key);
+            keep    = bit < 0 || (bit == BIT_DEVICE && keep_device);
+        }
+        if (keep) fprintf(out, "%s\n", p);
+    }
+    free(line);
+    fclose(in);
+}
+
+static const char *yes_no(bool on) {
+    return on ? "true" : "false";
+}
+
+/* @p with_device: write which port it is for. @p all: also theme and clipboard when
+ * they are what every port gets; those belong to the terminal, not to an adapter. */
+static int save_file(zt_ctx *c, const char *name, bool with_device, bool all) {
     char path[PATH_MAX];
     profile_path(name, path, sizeof path);
     mkparent(path);
@@ -200,7 +364,8 @@ int profile_save(zt_ctx *c, const char *name) {
         return -1;
     }
     fprintf(fp, "# zyterm profile: %s\n", name);
-    if (c->serial.device) fprintf(fp, "device = %s\n", c->serial.device);
+    copy_unknown(fp, path, !with_device);
+    if (c->serial.device && with_device) fprintf(fp, "device = %s\n", c->serial.device);
     fprintf(fp, "baud = %u\n", c->serial.baud);
     fprintf(fp, "data_bits = %d\n", c->serial.data_bits);
     fprintf(fp, "parity = %c\n", c->serial.parity);
@@ -209,15 +374,26 @@ int profile_save(zt_ctx *c, const char *name) {
             c->serial.flow == 1   ? "rtscts"
             : c->serial.flow == 2 ? "xonxoff"
                                   : "none");
-    fprintf(fp, "reconnect = %s\n", c->core.reconnect ? "true" : "false");
-    fprintf(fp, "osc52 = %s\n", c->proto.osc52_enabled ? "true" : "false");
+    fprintf(fp, "reconnect = %s\n", yes_no(c->core.reconnect));
+    if (all || c->proto.osc52_enabled != c->ext.base_osc52)
+        fprintf(fp, "osc52 = %s\n", yes_no(c->proto.osc52_enabled));
     fprintf(fp, "frame = %s\n", kFrame[c->proto.mode]);
     fprintf(fp, "crc = %s\n", kCrc[c->proto.crc_mode]);
     fprintf(fp, "log_format = %s\n", kLog[c->log.format]);
     fprintf(fp, "map_out = %s\n", eol_name(c->proto.map_out));
     fprintf(fp, "map_in = %s\n", eol_name(c->proto.map_in));
-    fprintf(fp, "theme = %s\n", theme_name(c->tui.theme));
-    fprintf(fp, "watch_beep = %s\n", c->log.watch_beep ? "true" : "false");
+    if (all || c->tui.theme != c->ext.base_theme)
+        fprintf(fp, "theme = %s\n", theme_name(c->tui.theme));
+    fprintf(fp, "watch_beep = %s\n", yes_no(c->log.watch_beep));
+    fprintf(fp, "echo = %s\n", yes_no(c->proto.local_echo));
+    fprintf(fp, "hex = %s\n", yes_no(c->log.hex_mode));
+    fprintf(fp, "timestamps = %s\n", yes_no(c->proto.show_ts));
+    fprintf(fp, "level_colors = %s\n", yes_no(c->proto.color_on));
+    fprintf(fp, "device_colors = %s\n", yes_no(c->proto.sgr_passthrough));
+    fprintf(fp, "hide_dbg = %s\n", yes_no(c->log.mute_dbg));
+    fprintf(fp, "hide_inf = %s\n", yes_no(c->log.mute_inf));
+    fprintf(fp, "mouse = %s\n", yes_no(c->tui.mouse_tracking));
+    fprintf(fp, "tx_timestamps = %s\n", yes_no(c->proto.tx_ts));
     /* --watch patterns (repeatable) and F1..F12 macros. Both are single-line
      * (macros store literal \r/\n/\xNN escapes, resolved at fire time), so they
      * round-trip through the INI value verbatim. */
@@ -233,6 +409,37 @@ int profile_save(zt_ctx *c, const char *name) {
         errno = e;
         return -1;
     }
+    return 0;
+}
+
+int profile_save(zt_ctx *c, const char *name) {
+    if (!c || !name || save_file(c, name, true, true) != 0) return -1;
     log_notice(c, "profile saved: %s", name);
     return 0;
+}
+
+void settings_save(zt_ctx *c) {
+    char id[192], name[208];
+    bool by_socket = false;
+    if (c->ext.profile_name) { /* that is the file in use */
+        if (save_file(c, c->ext.profile_name, false, true) != 0)
+            set_flash(c, "not saved: %s", strerror(errno));
+        else
+            set_flash(c, "saved in profile %s", c->ext.profile_name);
+        return;
+    }
+    if (!settings_id(c->serial.device, id, sizeof id, &by_socket)) {
+        set_flash(c, "not saved: this port can't be recognised next time");
+        return;
+    }
+    snprintf(name, sizeof name, "devices/%s", id);
+    if (save_file(c, name, false, false) != 0) {
+        set_flash(c, "not saved: %s", strerror(errno));
+        return;
+    }
+    snprintf(c->ext.settings_file, sizeof c->ext.settings_file, "%s.conf", id);
+    if (by_socket)
+        set_flash(c, "saved for this USB socket: the adapter has no serial number");
+    else
+        set_flash(c, "saved, loads by itself next time");
 }

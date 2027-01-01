@@ -320,10 +320,13 @@ static void draw_banner(zt_ctx *c, const char *verb, const char *object, const c
 }
 
 static void draw_masthead(zt_ctx *c) {
+    char where[512];
+    snprintf(where, sizeof where, "%s%s%s", c->serial.device,
+             c->ext.settings_file[0] ? ", settings from " : "", c->ext.settings_file);
     if (c->tui.disconnected)
         draw_banner(c, "waiting for", c->serial.device, "ctrl+a r retry now   ctrl+a x quit");
     else
-        draw_banner(c, "connected to", c->serial.device,
+        draw_banner(c, "connected to", where,
                     c->net.background
                         ? "ctrl+a commands   ctrl+a d detach   ctrl+a q end session"
                         : "ctrl+a commands   ctrl+a ? all keys   drag to copy");
@@ -338,7 +341,6 @@ int run_interactive(zt_ctx *c) {
         s_atexit_registered = true;
     }
     now(&c->core.t_start); /* before the first frame, which shows the uptime */
-    c->tui.mouse_tracking = true;
     session_ready(c);
     ui_open(c);
 

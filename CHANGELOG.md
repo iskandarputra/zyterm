@@ -14,8 +14,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Homebrew: `brew install iskandarputra/zyterm/zyterm`, on Linux and on macOS (beta).
 - Plain `zyterm` opens a list of serial ports with the name of each adapter. An adapter that is plugged in
   while the list is open appears at once. `--list` prints the same for scripts.
+- Settings can come back by themselves: `Ctrl+A o`, then `s`, saves them for the connected adapter, and
+  they load the next time it is used. `~/.config/zyterm/config.conf` holds defaults for every port.
+  `--no-config` skips both.
+- Profiles also hold echo, hex, timestamps, colours, hidden levels and mouse capture. Saving one keeps
+  your comments in it.
 - zyterm locks the port it opens, and says so when another program already has it. Before, both got a part
   of the data. `--no-lock` opens the port anyway.
+
+### Changed
+- A command-line flag now wins over `--profile` wherever it stands on the line, also after a reload.
 
 ### Fixed
 - The screen no longer freezes while zyterm reconnects to a `tcp://` or `telnet://` address (ZT-079).
